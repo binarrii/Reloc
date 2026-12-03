@@ -29,6 +29,9 @@ RelocTests/
 # Rust build cache
 Rust/**/target/
 
+# Other tools
+.codegraph/
+
 # Private Keys, Certificates, Provisioning Profiles & Pairing Records
 Reloc/Resources/MFi/*
 !Reloc/Resources/MFi/.gitkeep
