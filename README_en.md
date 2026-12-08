@@ -128,7 +128,7 @@ host, gs-loc-cn.apple.com, reject
 
 ## Shortcuts
 
-Reloc provides 4 native iOS **Apple Shortcuts (App Intents)**, all supporting an optional "Show PiP Refresh Guide" toggle as well as `reloc://` URL schemes:
+Reloc provides 5 native iOS **Apple Shortcuts (App Intents)**, all supporting an optional "Show PiP Refresh Guide" toggle as well as `reloc://` URL schemes:
 
 | Action | Description |
 | :--- | :--- |
@@ -136,6 +136,7 @@ Reloc provides 4 native iOS **Apple Shortcuts (App Intents)**, all supporting an
 | **Start Saved Route** | Directly load and start a saved trajectory route, with optional PiP refresh guide and jump to Location Services |
 | **Start Location at Coordinates** | Pass custom latitude/longitude (WGS-84 or GCJ-02) and altitude directly to start virtual GPS — ideal for NFC tags and automations |
 | **Stop Virtual Location** | Disconnect the virtual accessory channel → optionally launch the PiP restore countdown and open Location Services to clear residual cache and return quickly to real GPS |
+| **Refresh Location Services Cache** | Smart dual-state PiP timer (7s/18s while running, 7s restore when stopped) outputting `prefs:root=Privacy&path=LOCATION`; pair with Apple's **Open URLs** and bind to **Control Center / Back Tap / Action Button** for zero-popup direct jumps |
 
 > Setting Reloc's Location permission to **Always** in iOS Settings is recommended for best long-term background stability when switching apps or locking the screen.
 
@@ -275,8 +276,10 @@ Downloading `.ipa` files from GitHub Releases directly through **iOS Safari** in
 <summary><strong>9. Why does "1-Tap Refresh" open the main Settings page instead of Location Services, and can it toggle automatically?</strong></summary>
 
 - **Automatic toggling is not possible**: Non-jailbroken iOS strictly prohibits third-party apps from changing the system **Location Services** master switch, so manual toggling is still required to flush stubborn caches.
-- **Sub-page deep-link restriction**: Starting with iOS 18+, Apple restricts third-party apps from opening `App-Prefs:` / `prefs:` sub-menu URLs directly, so in-app buttons can only open Settings.
-- **One-step jump workaround**: Use Reloc's built-in **Apple Shortcuts** (or copy `prefs:root=Privacy&path=LOCATION` from **Settings → Shortcuts**) and chain Shortcuts' native **Open URL** action to jump straight to **Privacy & Security → Location Services**.
+- **Sub-page deep-link restriction**: iOS sandboxing blocks third-party apps from opening private `App-Prefs:` / `prefs:` URLs directly (and Reloc's own per-app permission page cannot flush `locationd`'s global cache).
+- **One-step direct jump (2 options)**:
+  1. **Zero-popup system trigger (recommended · Control Center / Back Tap / Action Button)**: Create a 2-action Shortcut (Reloc **Refresh Location Services Cache** + Apple **Open URLs**) and bind it to Control Center, Back Tap, or Action Button—iOS uses its hidden banner service with **no Shortcuts app flash and no extra App Switcher card**.
+  2. **In-app 1-tap button bridge**: Open **Settings → Shortcuts → Location Services 1-Tap Bridge** and create the single-action **`Reloc Location Services`** shortcut (`Open URLs` → `prefs:root=Privacy&path=LOCATION`) for 1-tap in-app jumping (includes a brief ~0.3s Shortcuts handoff required by iOS `shortcuts://`).
 </details>
 
 <details>

@@ -15,6 +15,7 @@
 "common.stop" = "Stop";
 "common.restore" = "Resume";
 "common.enable" = "Open Settings";
+"common.done" = "Done";
 
 /* Appearance, Map Sources & Styles */
 "appearance.system" = "Follow System";
@@ -67,7 +68,7 @@
 "settings.shortcuts.open_app" = "Open Apple Shortcuts";
 "settings.shortcuts.copy_prefs_title" = "Copy Location Services Deep-Link";
 "settings.shortcuts.copied" = "Copied";
-"settings.shortcuts.footer" = "Search Reloc in the Shortcuts app to add these two actions. To chain Shortcuts' own Open URL action instead, pass prefs:root=Privacy&path=LOCATION after Start Virtual Location.";
+"settings.shortcuts.footer" = "Because iOS blocks third-party apps from opening private prefs: URLs directly, set up the one-time \"Reloc Location Services\" helper shortcut above for reliable 1-tap jumps from Reloc, Home Screen, and Control Center. Or disable Auto-Jump on a Reloc action and chain Apple's native Open URL action (receives prefs:root=Privacy&path=LOCATION).";
 
 /* Map Picker */
 "map.search.placeholder" = "Search place or lat, lon";
@@ -130,6 +131,15 @@
 "map.search.error.not_found" = "No matching places found. Try another keyword.";
 "map.search.error.throttled" = "Too many searches. Please try again shortly.";
 "map.search.error.network" = "Search failed. Please check your network connection.";
+"map.search.engine.apple" = "Apple";
+"map.search.engine.osm" = "OSM";
+"map.search.osm_action" = "Search \"%@\" on OpenStreetMap";
+"map.search.osm_submit_hint" = "Tap to search OpenStreetMap";
+"map.precision.title" = "Precision Crosshair";
+"map.precision.subtitle" = "Pan map or tap arrows to fine-tune";
+"map.precision.confirm" = "Pick Center";
+"map.precision.add_waypoint" = "Add Waypoint";
+"map.precision.step" = "Step %dm";
 
 /* Places Sheet */
 "places.title" = "Saved & Routes";
@@ -413,6 +423,8 @@
 "places.group.all" = "All";
 "places.group.ungrouped" = "Ungrouped";
 "places.action.edit" = "Edit";
+"places.action.reorder" = "Reorder";
+"places.action.move_to_top" = "Move to Top";
 "places.edit.title" = "Edit Saved Place";
 "places.edit.section.basic" = "Details & Group";
 "places.edit.group.placeholder" = "Group tag (optional, e.g. Work / Run / Game)";
@@ -446,3 +458,54 @@
 "intent.start_coord.title" = "Start Location at Coordinates";
 "intent.start_coord.desc" = "Inject virtual GPS at custom latitude and longitude (supports WGS-84 and GCJ-02), ideal for Shortcuts and NFC automations.";
 "Locate at (${latitude}, ${longitude})" = "Locate at (${latitude}, ${longitude})";
+
+/* About & Version Info */
+"settings.section.about" = "About";
+"settings.about.version" = "Version";
+"settings.about.build" = "Build";
+"settings.about.built" = "Built";
+"settings.about.unknown" = "Unknown";
+"settings.about.github" = "View on GitHub";
+"settings.about.footer" = "Reloc is open-source software licensed under GNU AGPL-3.0, intended solely for location-based app development and testing on your own device.";
+
+/* Location Services Shortcut Bridge */
+"settings.shortcuts.bridge_title" = "Location Services 1-Tap Bridge";
+"settings.shortcuts.bridge_subtitle" = "Helper shortcut: %@";
+"shortcut_bridge.nav_title" = "Location Services Bridge";
+"shortcut_bridge.intro.title" = "One-Time Setup for Direct Location Services Jump";
+"shortcut_bridge.intro.body" = "iOS blocks third-party apps from opening private prefs: URLs directly (falling back to Reloc's own permission page cannot flush system GPS cache). Adding a single-action shortcut in Apple Shortcuts unlocks permanent 1-tap navigation to Privacy & Security > Location Services from Reloc, Home Screen, and Control Center.";
+"shortcut_bridge.missing.title" = "Helper Shortcut \"%@\" Not Found";
+"shortcut_bridge.missing.body" = "The Location Services URL has been copied for you. Spend 15 seconds creating a 1-action \"Open URLs\" shortcut in Apple Shortcuts so every 1-tap refresh lands directly on Privacy & Security > Location Services.";
+"shortcut_bridge.install_shortcuts" = "Reinstall Apple Shortcuts from App Store";
+"shortcut_bridge.steps.header" = "3-Step Setup (Once Only)";
+"shortcut_bridge.steps.footer" = "Make sure the shortcut name matches the field above. If you already have a Location Services shortcut, simply enter its existing name above.";
+"shortcut_bridge.step1.title" = "Step 1: Copy Location Services URL";
+"shortcut_bridge.step2.title" = "Step 2: Copy Helper Shortcut Name";
+"shortcut_bridge.name.label" = "Shortcut Name";
+"shortcut_bridge.open_create" = "Step 3: Open Shortcuts & Create New";
+"shortcut_bridge.open_create.subtitle" = "Add \"Open URLs\" → paste the URL → rename to the name above";
+"shortcut_bridge.test_jump" = "Test Direct Jump to Location Services";
+"shortcut_bridge.pro_tip.header" = "Pro Tip (Zero-Hop Multi-Action Shortcut)";
+"shortcut_bridge.pro_tip.body" = "When building your own Shortcut with a Reloc action, you can also turn OFF \"Auto-Jump to Location Services\" and append Apple's native \"Open URLs\" action—it automatically receives prefs:root=Privacy&path=LOCATION from Reloc's output for zero-hop navigation.";
+"shortcut_bridge.manual_fallback.button" = "Skip for Now: Start PiP & Open Settings Manually";
+"shortcut_bridge.manual_fallback.footer" = "iOS only allows third-party apps to open their own Settings page. Once Settings opens, tap Back and go to Privacy & Security > Location Services to toggle the master switch.";
+
+/* Zero-Popup Refresh Intent & Dual-Mode Guide */
+"intent.refresh.title" = "Refresh Location Services Cache";
+"intent.refresh.desc" = "Automatically launches the 7s/18s injection PiP timer when virtual GPS is active—or the 7s restore PiP timer when stopped—and outputs prefs:root=Privacy&path=LOCATION for zero-popup chaining with Apple's native Open URLs action.";
+"intent.refresh.short" = "Refresh GPS";
+"Refresh Location Services cache" = "Refresh Location Services cache";
+"settings.shortcuts.refresh_summary" = "Smart dual-state PiP timer + outputs Location Services URL for zero-popup Control Center / Back Tap";
+"shortcut_bridge.mode.label" = "Jump Mode";
+"shortcut_bridge.mode.silent" = "Zero-Popup (Best)";
+"shortcut_bridge.mode.in_app" = "In-App Button";
+"shortcut_bridge.silent.intro.title" = "Control Center / Back Tap / Action Button: Zero Shortcuts Popup";
+"shortcut_bridge.silent.intro.body" = "When triggered from system entry points, iOS uses its hidden banner service instead of launching the Shortcuts app: no 0.3s app flash, no extra Shortcuts card in App Switcher, and seamless bottom-bar swiping directly between Reloc and Settings.";
+"shortcut_bridge.silent.steps.header" = "3-Step Zero-Popup Setup";
+"shortcut_bridge.silent.steps.footer" = "Once configured, after starting or stopping virtual GPS inside Reloc, simply tap your Control Center button, double-tap the back of your iPhone, or press the Action Button to start the PiP timer and jump silently to Location Services.";
+"shortcut_bridge.silent.step1.title" = "Step 1: Open Shortcuts & Create New";
+"shortcut_bridge.silent.step1.subtitle" = "Name it e.g. \"Refresh Location\"";
+"shortcut_bridge.silent.step2.title" = "Step 2: Add 2 Actions";
+"shortcut_bridge.silent.step2.subtitle" = "1) Add Reloc's \"Refresh Location Services Cache\" (auto-jump is already OFF); 2) Append Apple's built-in \"Open URLs\" action (automatically receives the prefs: output URL).";
+"shortcut_bridge.silent.step3.title" = "Step 3: Bind to a System Trigger";
+"shortcut_bridge.silent.step3.subtitle" = "Add a \"Run Shortcut\" control in iOS 18+ Control Center, or bind it in Settings → Accessibility → Touch → Back Tap / Action Button.";

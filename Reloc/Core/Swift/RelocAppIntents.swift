@@ -3,7 +3,7 @@ import CoreLocation
 import Foundation
 import UIKit
 
-private let systemLocationServicesPrefsURL = URL(string: "prefs:root=Privacy&path=LOCATION")!
+private let systemLocationServicesPrefsURL = LocationServicesShortcutBridge.systemPrefsURL
 
 // MARK: - Shortcut Errors
 
@@ -181,6 +181,59 @@ private func waitForForegroundWindow(timeoutSeconds: TimeInterval = 1.5) async {
     }
 }
 
+@MainActor
+private func prepareLocationServicesJump(
+    vm: RelocViewModel,
+    isRestore: Bool,
+    autoJumpToLocationServices: Bool,
+    showRefreshGuide: Bool
+) async -> URL? {
+    if showRefreshGuide || autoJumpToLocationServices {
+        await waitForForegroundWindow()
+    }
+
+    if autoJumpToLocationServices {
+        guard vm.consumeShortcutBridgeRecursionGuard() else {
+            vm.presentLocationShortcutSetupSheet(missingTriggered: true, forRestore: isRestore)
+            return nil
+        }
+        guard vm.canOpenShortcutsApp, let bridgeURL = vm.locationServicesShortcutBridgeURL() else {
+            vm.presentLocationShortcutSetupSheet(missingTriggered: true, forRestore: isRestore)
+            return nil
+        }
+        if #available(iOS 18.2, *) {
+            if showRefreshGuide {
+                if isRestore {
+                    vm.launchOneTapRestoreRefresh(skipAutoSettingsJump: true)
+                } else {
+                    vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
+                }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            return bridgeURL
+        }
+        if showRefreshGuide {
+            if isRestore {
+                vm.launchOneTapRestoreRefresh(skipAutoSettingsJump: false)
+            } else {
+                vm.launchOneTapLocationRefresh(skipAutoSettingsJump: false)
+            }
+            try? await Task.sleep(nanoseconds: 550_000_000)
+        } else {
+            vm.openLocationServicesSettings()
+        }
+        return nil
+    } else if showRefreshGuide {
+        if isRestore {
+            vm.launchOneTapRestoreRefresh(skipAutoSettingsJump: true)
+        } else {
+            vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
+        }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+    }
+    return nil
+}
+
 // MARK: - 1. Start Virtual Location (Favorite Place)
 
 public struct StartFavoriteLocationIntent: AppIntent {
@@ -235,30 +288,17 @@ public struct StartFavoriteLocationIntent: AppIntent {
             throw RelocIntentError.sessionFailed(err)
         }
 
-        if showRefreshGuide || autoJumpToLocationServices {
-            await waitForForegroundWindow()
-        }
-
-        if autoJumpToLocationServices {
-            if #available(iOS 18.2, *) {
-                if showRefreshGuide {
-                    vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                }
-                return .result(
-                    value: systemLocationServicesPrefsURL,
-                    opensIntent: OpenURLIntent(systemLocationServicesPrefsURL)
-                )
-            }
-            if showRefreshGuide {
-                vm.launchOneTapLocationRefresh(skipAutoSettingsJump: false)
-                try? await Task.sleep(nanoseconds: 550_000_000)
-            } else {
-                vm.openLocationServicesSettings()
-            }
-        } else if showRefreshGuide {
-            vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
-            try? await Task.sleep(nanoseconds: 450_000_000)
+        let bridgeURL = await prepareLocationServicesJump(
+            vm: vm,
+            isRestore: false,
+            autoJumpToLocationServices: autoJumpToLocationServices,
+            showRefreshGuide: showRefreshGuide
+        )
+        if #available(iOS 18.2, *), let bridgeURL {
+            return .result(
+                value: systemLocationServicesPrefsURL,
+                opensIntent: OpenURLIntent(bridgeURL)
+            )
         }
 
         return .result(value: systemLocationServicesPrefsURL)
@@ -311,30 +351,17 @@ public struct StartSavedRouteIntent: AppIntent {
             throw RelocIntentError.sessionFailed(err)
         }
 
-        if showRefreshGuide || autoJumpToLocationServices {
-            await waitForForegroundWindow()
-        }
-
-        if autoJumpToLocationServices {
-            if #available(iOS 18.2, *) {
-                if showRefreshGuide {
-                    vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                }
-                return .result(
-                    value: systemLocationServicesPrefsURL,
-                    opensIntent: OpenURLIntent(systemLocationServicesPrefsURL)
-                )
-            }
-            if showRefreshGuide {
-                vm.launchOneTapLocationRefresh(skipAutoSettingsJump: false)
-                try? await Task.sleep(nanoseconds: 550_000_000)
-            } else {
-                vm.openLocationServicesSettings()
-            }
-        } else if showRefreshGuide {
-            vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
-            try? await Task.sleep(nanoseconds: 450_000_000)
+        let bridgeURL = await prepareLocationServicesJump(
+            vm: vm,
+            isRestore: false,
+            autoJumpToLocationServices: autoJumpToLocationServices,
+            showRefreshGuide: showRefreshGuide
+        )
+        if #available(iOS 18.2, *), let bridgeURL {
+            return .result(
+                value: systemLocationServicesPrefsURL,
+                opensIntent: OpenURLIntent(bridgeURL)
+            )
         }
 
         return .result(value: systemLocationServicesPrefsURL)
@@ -415,30 +442,17 @@ public struct StartCoordinateIntent: AppIntent {
             throw RelocIntentError.sessionFailed(err)
         }
 
-        if showRefreshGuide || autoJumpToLocationServices {
-            await waitForForegroundWindow()
-        }
-
-        if autoJumpToLocationServices {
-            if #available(iOS 18.2, *) {
-                if showRefreshGuide {
-                    vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                }
-                return .result(
-                    value: systemLocationServicesPrefsURL,
-                    opensIntent: OpenURLIntent(systemLocationServicesPrefsURL)
-                )
-            }
-            if showRefreshGuide {
-                vm.launchOneTapLocationRefresh(skipAutoSettingsJump: false)
-                try? await Task.sleep(nanoseconds: 550_000_000)
-            } else {
-                vm.openLocationServicesSettings()
-            }
-        } else if showRefreshGuide {
-            vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
-            try? await Task.sleep(nanoseconds: 450_000_000)
+        let bridgeURL = await prepareLocationServicesJump(
+            vm: vm,
+            isRestore: false,
+            autoJumpToLocationServices: autoJumpToLocationServices,
+            showRefreshGuide: showRefreshGuide
+        )
+        if #available(iOS 18.2, *), let bridgeURL {
+            return .result(
+                value: systemLocationServicesPrefsURL,
+                opensIntent: OpenURLIntent(bridgeURL)
+            )
         }
 
         return .result(value: systemLocationServicesPrefsURL)
@@ -478,30 +492,61 @@ public struct StopLocationIntent: AppIntent {
             return .result(value: systemLocationServicesPrefsURL)
         }
 
-        if showRefreshGuide || autoJumpToLocationServices {
-            await waitForForegroundWindow()
+        let bridgeURL = await prepareLocationServicesJump(
+            vm: vm,
+            isRestore: true,
+            autoJumpToLocationServices: autoJumpToLocationServices,
+            showRefreshGuide: showRefreshGuide
+        )
+        if #available(iOS 18.2, *), let bridgeURL {
+            return .result(
+                value: systemLocationServicesPrefsURL,
+                opensIntent: OpenURLIntent(bridgeURL)
+            )
         }
 
-        if autoJumpToLocationServices {
-            if #available(iOS 18.2, *) {
-                if showRefreshGuide {
-                    vm.launchOneTapRestoreRefresh(skipAutoSettingsJump: true)
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                }
-                return .result(
-                    value: systemLocationServicesPrefsURL,
-                    opensIntent: OpenURLIntent(systemLocationServicesPrefsURL)
-                )
-            }
-            if showRefreshGuide {
-                vm.launchOneTapRestoreRefresh(skipAutoSettingsJump: false)
-                try? await Task.sleep(nanoseconds: 550_000_000)
-            } else {
-                vm.openLocationServicesSettings()
-            }
-        } else if showRefreshGuide {
-            vm.launchOneTapRestoreRefresh(skipAutoSettingsJump: true)
-            try? await Task.sleep(nanoseconds: 450_000_000)
+        return .result(value: systemLocationServicesPrefsURL)
+    }
+}
+
+// MARK: - 5. Refresh Location Services Cache (Smart Dual-State for Zero-Popup System Triggers)
+
+public struct RefreshLocationServicesIntent: AppIntent {
+    public static var title: LocalizedStringResource = "intent.refresh.title"
+    public static var description = IntentDescription("intent.refresh.desc")
+    public static var openAppWhenRun: Bool = true
+
+    @Parameter(title: "intent.param.show_refresh_guide", default: true)
+    public var showRefreshGuide: Bool
+
+    @Parameter(title: "intent.param.auto_jump_settings", default: false)
+    public var autoJumpToLocationServices: Bool
+
+    public static var parameterSummary: some ParameterSummary {
+        Summary("Refresh Location Services cache") {
+            \.$showRefreshGuide
+            \.$autoJumpToLocationServices
+        }
+    }
+
+    public init() {}
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ReturnsValue<URL> & OpensIntent {
+        let vm = RelocViewModel.shared
+        let isRestore = !vm.snapshot.isRunning
+
+        let bridgeURL = await prepareLocationServicesJump(
+            vm: vm,
+            isRestore: isRestore,
+            autoJumpToLocationServices: autoJumpToLocationServices,
+            showRefreshGuide: showRefreshGuide
+        )
+        if #available(iOS 18.2, *), let bridgeURL {
+            return .result(
+                value: systemLocationServicesPrefsURL,
+                opensIntent: OpenURLIntent(bridgeURL)
+            )
         }
 
         return .result(value: systemLocationServicesPrefsURL)
@@ -554,6 +599,19 @@ public struct RelocAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "intent.stop.short",
             systemImageName: "stop.circle.fill"
+        )
+        AppShortcut(
+            intent: RefreshLocationServicesIntent(),
+            phrases: [
+                "Refresh Location Services with \(.applicationName)",
+                "用 \(.applicationName) 刷新定位服务",
+                "用 \(.applicationName) 刷新定位缓存",
+                "用 \(.applicationName) 重新整理定位服務",
+                "\(.applicationName) で位置情報サービスを更新",
+                "\(.applicationName) 위치 서비스 새로고침",
+            ],
+            shortTitle: "intent.refresh.short",
+            systemImageName: "arrow.triangle.2.circlepath.circle.fill"
         )
     }
 }

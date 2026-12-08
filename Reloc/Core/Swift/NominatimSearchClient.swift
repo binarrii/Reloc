@@ -42,6 +42,48 @@ public struct PlaceSearchResult: Identifiable, Sendable {
 /// Keyless OpenStreetMap Nominatim forward search fallback used when Apple `MKLocalSearch`
 /// returns no matches or fails (e.g. under pure WGS-84 tiles, niche global POIs, or proxy filtering).
 public enum NominatimSearchClient {
+    private struct CacheEntry {
+        let results: [PlaceSearchResult]
+        let limit: Int
+        let storedAt: Date
+    }
+
+    private final class SearchCache: @unchecked Sendable {
+        static let shared = SearchCache()
+
+        private let lock = NSLock()
+        private var entries: [String: CacheEntry] = [:]
+        private let maxEntries = 32
+        private let ttlSeconds: TimeInterval = 300
+
+        func get(forKey key: String, limit: Int) -> [PlaceSearchResult]? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let entry = entries[key] else { return nil }
+            if Date().timeIntervalSince(entry.storedAt) > ttlSeconds {
+                entries.removeValue(forKey: key)
+                return nil
+            }
+            guard entry.limit >= limit else { return nil }
+            return Array(entry.results.prefix(limit))
+        }
+
+        func set(_ results: [PlaceSearchResult], limit: Int, forKey key: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            let now = Date()
+            entries = entries.filter { now.timeIntervalSince($0.value.storedAt) <= ttlSeconds }
+            entries[key] = CacheEntry(results: results, limit: limit, storedAt: now)
+            while entries.count > maxEntries {
+                if let oldestKey = entries.min(by: { $0.value.storedAt < $1.value.storedAt })?.key {
+                    entries.removeValue(forKey: oldestKey)
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
     public static func search(
         query: String,
         region: MKCoordinateRegion? = nil,
@@ -50,14 +92,18 @@ public enum NominatimSearchClient {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
+        let clampedLimit = max(1, min(10, limit))
+        let acceptLanguage = L10n.nominatimAcceptLanguage
+
         var comps = URLComponents(string: "https://nominatim.openstreetmap.org/search")
         var items: [URLQueryItem] = [
             URLQueryItem(name: "q", value: trimmed),
             URLQueryItem(name: "format", value: "jsonv2"),
             URLQueryItem(name: "addressdetails", value: "1"),
-            URLQueryItem(name: "limit", value: "\(max(1, min(10, limit)))"),
-            URLQueryItem(name: "accept-language", value: L10n.nominatimAcceptLanguage),
+            URLQueryItem(name: "limit", value: "\(clampedLimit)"),
+            URLQueryItem(name: "accept-language", value: acceptLanguage),
         ]
+        var viewboxKey = "none"
         if let region,
            region.center.latitude.isFinite,
            region.center.longitude.isFinite,
@@ -71,12 +117,17 @@ public enum NominatimSearchClient {
             let top = min(85.0, clampedCenterLat + halfLat)
             let bottom = max(-85.0, clampedCenterLat - halfLat)
             if left < right && bottom < top {
-                items.append(URLQueryItem(
-                    name: "viewbox",
-                    value: String(format: "%.5f,%.5f,%.5f,%.5f", left, top, right, bottom)
-                ))
+                let viewbox = String(format: "%.5f,%.5f,%.5f,%.5f", left, top, right, bottom)
+                viewboxKey = viewbox
+                items.append(URLQueryItem(name: "viewbox", value: viewbox))
             }
         }
+
+        let cacheKey = "\(trimmed.lowercased())|\(acceptLanguage)|\(viewboxKey)"
+        if let cached = SearchCache.shared.get(forKey: cacheKey, limit: clampedLimit) {
+            return cached
+        }
+
         comps?.queryItems = items
         guard let url = comps?.url else { return [] }
 
@@ -90,7 +141,9 @@ public enum NominatimSearchClient {
                   (200...299).contains(http.statusCode) else {
                 return []
             }
-            return parseResponse(data: data)
+            let parsed = parseResponse(data: data)
+            SearchCache.shared.set(parsed, limit: clampedLimit, forKey: cacheKey)
+            return parsed
         } catch {
             return []
         }
@@ -113,15 +166,26 @@ public enum NominatimSearchClient {
                 continue
             }
             let cleanVariant: (String) -> String? = { segment in
-                segment.split(separator: ";")
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .first(where: { !$0.isEmpty })
+                for variant in segment.split(separator: ";") {
+                    var seen = Set<String>()
+                    var pieces: [String] = []
+                    for line in String(variant).components(separatedBy: .newlines) {
+                        let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmedLine.isEmpty, seen.insert(trimmedLine).inserted else { continue }
+                        pieces.append(trimmedLine)
+                    }
+                    if !pieces.isEmpty {
+                        return pieces.joined(separator: " · ")
+                    }
+                }
+                return nil
             }
             let rawName = (item["name"] as? String).flatMap(cleanVariant)
-            let displayName = (item["display_name"] as? String).map { raw in
-                raw.split(separator: ",")
+            let displayName: String? = (item["display_name"] as? String).flatMap { raw in
+                let joined = raw.split(separator: ",")
                     .compactMap { cleanVariant(String($0)) }
                     .joined(separator: ", ")
+                return joined.isEmpty ? nil : joined
             }
             let addrDict = item["address"] as? [String: Any]
             let isoCountry = (addrDict?["country_code"] as? String)?.uppercased()

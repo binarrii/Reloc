@@ -20,8 +20,10 @@ struct WebMercatorMapView: UIViewRepresentable {
     var canDragRouteWaypoints: Bool = false
     let mapSource: MapSource
     @Binding var cameraTarget: CLLocationCoordinate2D?
+    var precisionCenterTarget: Binding<CLLocationCoordinate2D?> = .constant(nil)
     let onTapCoordinate: (CLLocationCoordinate2D) -> Void
     var onRegionChange: ((MKCoordinateRegion) -> Void)? = nil
+    var onLiveCenterChange: ((CLLocationCoordinate2D) -> Void)? = nil
     var onFinishFreehandStroke: (([CLLocationCoordinate2D]) -> Void)? = nil
     var onMoveRouteWaypoint: ((Int, CLLocationCoordinate2D) -> Void)? = nil
 
@@ -30,6 +32,7 @@ struct WebMercatorMapView: UIViewRepresentable {
         view.semanticContentAttribute = .forceLeftToRight
         view.onTapCoordinate = onTapCoordinate
         view.onRegionChange = onRegionChange
+        view.onLiveCenterChange = onLiveCenterChange
         view.onFinishFreehandStroke = onFinishFreehandStroke
         view.onMoveRouteWaypoint = onMoveRouteWaypoint
         view.isFreehandDrawing = isFreehandDrawing
@@ -51,6 +54,7 @@ struct WebMercatorMapView: UIViewRepresentable {
     func updateUIView(_ uiView: WebMercatorCanvasView, context: Context) {
         uiView.onTapCoordinate = onTapCoordinate
         uiView.onRegionChange = onRegionChange
+        uiView.onLiveCenterChange = onLiveCenterChange
         uiView.onFinishFreehandStroke = onFinishFreehandStroke
         uiView.onMoveRouteWaypoint = onMoveRouteWaypoint
         if uiView.isFreehandDrawing != isFreehandDrawing {
@@ -78,6 +82,12 @@ struct WebMercatorMapView: UIViewRepresentable {
             uiView.setCenter(target, zoom: desiredZoom, animated: true)
             DispatchQueue.main.async {
                 cameraTarget = nil
+            }
+        }
+        if let nudgeTarget = precisionCenterTarget.wrappedValue {
+            uiView.setCenter(nudgeTarget, zoom: uiView.currentZoom, animated: true)
+            DispatchQueue.main.async {
+                precisionCenterTarget.wrappedValue = nil
             }
         }
     }
@@ -139,8 +149,10 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
 
     var onTapCoordinate: ((CLLocationCoordinate2D) -> Void)?
     var onRegionChange: ((MKCoordinateRegion) -> Void)?
+    var onLiveCenterChange: ((CLLocationCoordinate2D) -> Void)?
     var onFinishFreehandStroke: (([CLLocationCoordinate2D]) -> Void)?
     var onMoveRouteWaypoint: ((Int, CLLocationCoordinate2D) -> Void)?
+    private var lastReportedLiveCenter: CLLocationCoordinate2D?
     var isFreehandDrawing: Bool = false {
         didSet {
             if oldValue != isFreehandDrawing {
@@ -372,7 +384,22 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
         )
     }
 
+    private func reportLiveCenterIfNeeded() {
+        guard let onLiveCenterChange, bounds.width > 1, bounds.height > 1 else { return }
+        let coord = WebMercatorProjection.toCoordinate(centerNorm)
+        if let last = lastReportedLiveCenter,
+           abs(last.latitude - coord.latitude) <= 1e-7,
+           abs(last.longitude - coord.longitude) <= 1e-7 {
+            return
+        }
+        lastReportedLiveCenter = coord
+        DispatchQueue.main.async {
+            onLiveCenterChange(coord)
+        }
+    }
+
     private func notifyRegionChanged() {
+        reportLiveCenterIfNeeded()
         guard let onRegionChange else { return }
         let region = currentVisibleRegion
         DispatchQueue.main.async {
@@ -582,6 +609,7 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
             let ny = panStartCenterNorm.y - Double(translation.y) / worldPixels
             centerNorm = CGPoint(x: nx - floor(nx), y: min(0.999, max(0.001, ny)))
             renderScene()
+            reportLiveCenterIfNeeded()
         case .ended:
             panNeedsRebaseAfterPinch = false
             if isPinchActive {
@@ -624,6 +652,7 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
             let ny = pinchAnchorNorm.y - dy
             centerNorm = CGPoint(x: nx - floor(nx), y: min(0.999, max(0.001, ny)))
             renderScene()
+            reportLiveCenterIfNeeded()
         case .ended, .cancelled, .failed:
             isPinchActive = false
             panNeedsRebaseAfterPinch = true
@@ -659,7 +688,8 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
     // MARK: - DisplayLink Physics & Camera Animation
 
     private func startDisplayLink() {
-        stopDisplayLink()
+        displayLink?.invalidate()
+        displayLink = nil
         let link = CADisplayLink(target: self, selector: #selector(stepDisplayLink(_:)))
         link.add(to: .main, forMode: .common)
         displayLink = link
@@ -683,6 +713,7 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
             centerNorm = CGPoint(x: nx - floor(nx), y: min(0.999, max(0.001, ny)))
             currentZoom = animFromZoom + (animToZoom - animFromZoom) * eased
             renderScene()
+            reportLiveCenterIfNeeded()
             if t >= 1.0 {
                 stopDisplayLink()
                 notifyRegionChanged()
@@ -701,6 +732,7 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
         velocityPixelsPerSec.x *= damping
         velocityPixelsPerSec.y *= damping
         renderScene()
+        reportLiveCenterIfNeeded()
 
         if hypot(velocityPixelsPerSec.x, velocityPixelsPerSec.y) < 18.0 {
             stopDisplayLink()
@@ -991,6 +1023,7 @@ private final class MapPinView: UIView {
     private let icon = UIImageView()
     private let stem = UIView()
     private(set) var isDirectional: Bool = false
+    private var isRunningState = false
     private var currentHeadingDegrees: Double?
 
     private static let pinSymbolConfig = UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)
@@ -1026,8 +1059,7 @@ private final class MapPinView: UIView {
         badge.layer.shadowOffset = CGSize(width: 0, height: 3)
         rotatableContainer.addSubview(badge)
 
-        let symName = kind == .active ? "location.fill" : "mappin"
-        icon.image = UIImage(systemName: symName, withConfiguration: Self.pinSymbolConfig)
+        icon.image = UIImage(systemName: "mappin", withConfiguration: Self.pinSymbolConfig)
         icon.tintColor = .white
         icon.contentMode = .center
         icon.frame = badge.bounds
@@ -1041,10 +1073,14 @@ private final class MapPinView: UIView {
     }
 
     func setRunning(_ isRunning: Bool) {
+        isRunningState = isRunning
         let color: UIColor
         switch kind {
         case .active:
             color = isRunning ? UIColor(RelocTheme.emerald) : UIColor(RelocTheme.accent)
+            if !isDirectional {
+                icon.image = UIImage(systemName: isRunning ? "location.fill" : "mappin", withConfiguration: Self.pinSymbolConfig)
+            }
         case .pending:
             color = UIColor(RelocTheme.amber)
         }
@@ -1087,7 +1123,7 @@ private final class MapPinView: UIView {
                 badge.frame = CGRect(x: 2, y: 0, width: 34, height: 34)
                 badge.layer.cornerRadius = 17
                 icon.frame = badge.bounds
-                icon.image = UIImage(systemName: "location.fill", withConfiguration: Self.pinSymbolConfig)
+                icon.image = UIImage(systemName: isRunningState ? "location.fill" : "mappin", withConfiguration: Self.pinSymbolConfig)
                 currentHeadingDegrees = nil
             }
         }

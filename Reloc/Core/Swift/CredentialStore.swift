@@ -171,6 +171,38 @@ public enum ProxyRuleFormat: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum LocationServicesShortcutBridge {
+    public static let systemPrefsURLString = "prefs:root=Privacy&path=LOCATION"
+    public static let systemPrefsURL = URL(string: systemPrefsURLString)!
+    public static let defaultShortcutName = "Reloc Location Services"
+    public static let missingCallbackURLString = "reloc://shortcut-missing"
+    public static let shortcutsAppProbeURL = URL(string: "shortcuts://")!
+    public static let createShortcutURL = URL(string: "shortcuts://create-shortcut")!
+    public static let shortcutsAppStoreURL = URL(string: "https://apps.apple.com/app/shortcuts/id915249334")!
+
+    private static let rfc3986Unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+
+    public static func sanitizedShortcutName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? defaultShortcutName : trimmed
+    }
+
+    /// Builds a public `shortcuts://` URL that delegates opening `prefs:root=Privacy&path=LOCATION`
+    /// into Apple Shortcuts (which holds `com.apple.springboard.opensensitiveurl`).
+    /// Strictly omits `x-success` so iOS stays on `Settings > Privacy & Security > Location Services`.
+    public static func runShortcutBridgeURL(shortcutName: String, includeMissingCallback: Bool = true) -> URL? {
+        let cleanName = sanitizedShortcutName(shortcutName)
+        guard let encodedName = cleanName.addingPercentEncoding(withAllowedCharacters: rfc3986Unreserved) else {
+            return nil
+        }
+        if includeMissingCallback,
+           let encodedError = missingCallbackURLString.addingPercentEncoding(withAllowedCharacters: rfc3986Unreserved) {
+            return URL(string: "shortcuts://x-callback-url/run-shortcut?name=\(encodedName)&x-error=\(encodedError)")
+        }
+        return URL(string: "shortcuts://run-shortcut?name=\(encodedName)")
+    }
+}
+
 public struct FavoriteLocation: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
     public var name: String
@@ -313,11 +345,14 @@ public final class CredentialStore {
         static let routeBriefStops = "reloc.routeBriefStops"
         static let joystickSpeed = "reloc.joystickSpeed"
         static let refreshCountdownPreset = "reloc.refreshCountdownPreset"
+        static let locationServicesShortcutName = "reloc.locationServicesShortcutName"
         static let interruptedSession = "reloc.interruptedSession"
         static let lastRealLocation = "reloc.lastRealLocation"
         static let lastLatitude = "reloc.lastLat"
         static let lastLongitude = "reloc.lastLon"
         static let lastAltitude = "reloc.lastAlt"
+        static let lastPlaceName = "reloc.lastPlaceName"
+        static let lastPlaceAddress = "reloc.lastPlaceAddress"
     }
 
     public var intervalSeconds: Double {
@@ -395,6 +430,36 @@ public final class CredentialStore {
         }
     }
 
+    public var lastTargetPlaceName: String? {
+        get {
+            let trimmed = defaults.string(forKey: Keys.lastPlaceName)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (trimmed?.isEmpty == false) ? trimmed : nil
+        }
+        set {
+            let trimmed = newValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let trimmed, !trimmed.isEmpty {
+                defaults.set(trimmed, forKey: Keys.lastPlaceName)
+            } else {
+                defaults.removeObject(forKey: Keys.lastPlaceName)
+            }
+        }
+    }
+
+    public var lastTargetPlaceAddress: String? {
+        get {
+            let trimmed = defaults.string(forKey: Keys.lastPlaceAddress)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (trimmed?.isEmpty == false) ? trimmed : nil
+        }
+        set {
+            let trimmed = newValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let trimmed, !trimmed.isEmpty {
+                defaults.set(trimmed, forKey: Keys.lastPlaceAddress)
+            } else {
+                defaults.removeObject(forKey: Keys.lastPlaceAddress)
+            }
+        }
+    }
+
     // MARK: - Trajectory Settings & Saved Routes
 
     public var routePreset: RouteTransportPreset {
@@ -463,6 +528,23 @@ public final class CredentialStore {
             return RefreshCountdownPreset(rawValue: defaults.integer(forKey: Keys.refreshCountdownPreset)) ?? .auto
         }
         set { defaults.set(newValue.rawValue, forKey: Keys.refreshCountdownPreset) }
+    }
+
+    public var locationServicesShortcutName: String {
+        get {
+            guard let raw = defaults.string(forKey: Keys.locationServicesShortcutName) else {
+                return LocationServicesShortcutBridge.defaultShortcutName
+            }
+            return LocationServicesShortcutBridge.sanitizedShortcutName(raw)
+        }
+        set {
+            let clean = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if clean.isEmpty || clean == LocationServicesShortcutBridge.defaultShortcutName {
+                defaults.removeObject(forKey: Keys.locationServicesShortcutName)
+            } else {
+                defaults.set(clean, forKey: Keys.locationServicesShortcutName)
+            }
+        }
     }
 
     private static let savedRoutesLock = NSLock()

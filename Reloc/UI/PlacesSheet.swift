@@ -163,26 +163,47 @@ struct PlacesSheet: View {
     @State private var renameText = ""
     @State private var copiedItemID: UUID?
     @State private var pendingStopAndLoadRoute: SavedRoute?
+    @State private var isReorderingFavorites = false
+    @State private var isReorderingRoutes = false
 
     private var normalizedQuery: String {
         searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var filteredFavorites: [FavoriteLocation] {
-        viewModel.favorites.filter { fav in
-            if let groupFilter = selectedGroupFilter {
-                if groupFilter.isEmpty {
-                    if let g = fav.group, !g.isEmpty { return false }
-                } else if fav.group != groupFilter {
-                    return false
-                }
+    private var groupScopedFavorites: [FavoriteLocation] {
+        guard let groupFilter = selectedGroupFilter else { return viewModel.favorites }
+        return viewModel.favorites.filter { fav in
+            if groupFilter.isEmpty {
+                return (fav.group ?? "").isEmpty
             }
-            guard !normalizedQuery.isEmpty else { return true }
-            return fav.name.localizedCaseInsensitiveContains(normalizedQuery)
+            return fav.group == groupFilter
+        }
+    }
+
+    private var filteredFavorites: [FavoriteLocation] {
+        guard !normalizedQuery.isEmpty else { return groupScopedFavorites }
+        return groupScopedFavorites.filter { fav in
+            fav.name.localizedCaseInsensitiveContains(normalizedQuery)
                 || (fav.subtitle?.localizedCaseInsensitiveContains(normalizedQuery) ?? false)
                 || (fav.group?.localizedCaseInsensitiveContains(normalizedQuery) ?? false)
                 || (fav.note?.localizedCaseInsensitiveContains(normalizedQuery) ?? false)
         }
+    }
+
+    private var isActiveListReordering: Bool {
+        (tab == 0 && isReorderingFavorites) || (tab == 1 && isReorderingRoutes)
+    }
+
+    private var listEditModeBinding: Binding<EditMode> {
+        Binding(
+            get: { isActiveListReordering ? .active : .inactive },
+            set: { newMode in
+                if newMode != .active {
+                    isReorderingFavorites = false
+                    isReorderingRoutes = false
+                }
+            }
+        )
     }
 
     private var filteredRoutes: [SavedRoute] {
@@ -196,9 +217,13 @@ struct PlacesSheet: View {
 
     private var filteredRecents: [RecentLocation] {
         guard !normalizedQuery.isEmpty else { return viewModel.recents }
-        return viewModel.recents.filter {
-            $0.name.localizedCaseInsensitiveContains(normalizedQuery)
-                || ($0.subtitle?.localizedCaseInsensitiveContains(normalizedQuery) ?? false)
+        return viewModel.recents.filter { item in
+            let fav = viewModel.matchingFavorite(forLatitude: item.latitude, longitude: item.longitude)
+            let displayName = fav?.name ?? item.name
+            let displaySubtitle = fav?.subtitle ?? item.subtitle
+            return displayName.localizedCaseInsensitiveContains(normalizedQuery)
+                || item.name.localizedCaseInsensitiveContains(normalizedQuery)
+                || (displaySubtitle?.localizedCaseInsensitiveContains(normalizedQuery) ?? false)
         }
     }
 
@@ -232,6 +257,7 @@ struct PlacesSheet: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .environment(\.editMode, listEditModeBinding)
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(L10n.tr("places.title"))
@@ -278,6 +304,26 @@ struct PlacesSheet: View {
                     selectedGroupFilter = nil
                 } else if groups.isEmpty && selectedGroupFilter != nil {
                     selectedGroupFilter = nil
+                }
+            }
+            .relocOnChange(of: tab) { _ in
+                isReorderingFavorites = false
+                isReorderingRoutes = false
+            }
+            .relocOnChange(of: normalizedQuery) { query in
+                if !query.isEmpty {
+                    isReorderingFavorites = false
+                    isReorderingRoutes = false
+                }
+            }
+            .relocOnChange(of: viewModel.favorites.count) { count in
+                if count < 2 {
+                    isReorderingFavorites = false
+                }
+            }
+            .relocOnChange(of: viewModel.savedRoutes.count) { count in
+                if count < 2 {
+                    isReorderingRoutes = false
                 }
             }
             .sheet(item: $editingFavorite) { fav in
@@ -431,10 +477,46 @@ struct PlacesSheet: View {
 
     // MARK: - Tab 0: Favorites
 
+    private func sectionReorderToggleButton(isReordering: Binding<Bool>) -> some View {
+        Button {
+            RelocTheme.hapticLight()
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isReordering.wrappedValue.toggle()
+            }
+        } label: {
+            HStack(spacing: 3.5) {
+                Image(systemName: isReordering.wrappedValue ? "checkmark" : "arrow.up.arrow.down")
+                    .font(.system(size: 10.5, weight: .bold))
+                Text(L10n.tr(isReordering.wrappedValue ? "common.done" : "places.action.reorder"))
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(isReordering.wrappedValue ? .white : RelocTheme.accent)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3.5)
+            .background(
+                isReordering.wrappedValue ? RelocTheme.accent : RelocTheme.accent.opacity(0.12),
+                in: Capsule()
+            )
+        }
+        .buttonStyle(.plain)
+        .textCase(nil)
+    }
+
+    private func moveFilteredFavorites(from source: IndexSet, to destination: Int) {
+        guard normalizedQuery.isEmpty else { return }
+        if selectedGroupFilter != nil {
+            viewModel.moveFavorites(withinSubset: filteredFavorites.map(\.id), fromOffsets: source, toOffset: destination)
+        } else {
+            viewModel.moveFavorites(fromOffsets: source, toOffset: destination)
+        }
+    }
+
     @ViewBuilder
     private var favoritesTabContent: some View {
         Section {
             quickSaveFavoriteCard
+                .moveDisabled(true)
+                .deleteDisabled(true)
         }
 
         Section {
@@ -446,15 +528,21 @@ struct PlacesSheet: View {
             } else {
                 ForEach(filteredFavorites) { fav in
                     favoriteRow(fav)
+                        .moveDisabled(!normalizedQuery.isEmpty)
+                        .deleteDisabled(isReorderingFavorites)
                 }
+                .onMove(perform: moveFilteredFavorites)
             }
         } header: {
-            HStack {
+            HStack(spacing: 10) {
                 Text(L10n.tr("places.favorites.header"))
                 Spacer()
                 Text("\(filteredFavorites.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                if isReorderingFavorites || (normalizedQuery.isEmpty && filteredFavorites.count >= 2) {
+                    sectionReorderToggleButton(isReordering: $isReorderingFavorites)
+                }
             }
         }
     }
@@ -462,7 +550,9 @@ struct PlacesSheet: View {
     @ViewBuilder
     private var quickSaveFavoriteCard: some View {
         let inspected = viewModel.inspectedLocation
-        let alreadySaved = viewModel.isCurrentInspectedFavorite
+        let matchedFavorite = viewModel.matchedInspectedFavorite
+        let alreadySaved = matchedFavorite != nil
+        let displayTitle = matchedFavorite?.name ?? viewModel.selectedPlaceName
 
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 11) {
@@ -477,7 +567,7 @@ struct PlacesSheet: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
-                        Text(viewModel.selectedPlaceName)
+                        Text(displayTitle)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
@@ -499,37 +589,57 @@ struct PlacesSheet: View {
 
                 Spacer(minLength: 4)
 
-                Button {
-                    RelocTheme.hapticLight()
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        if !isQuickSaveFavoriteExpanded {
-                            if newFavoriteName.isEmpty {
-                                newFavoriteName = viewModel.selectedPlaceName
-                            }
-                            isQuickSaveFavoriteExpanded = true
-                        } else {
-                            isQuickSaveFavoriteExpanded = false
+                if let matchedFavorite {
+                    Button {
+                        RelocTheme.hapticLight()
+                        isQuickSaveFavoriteExpanded = false
+                        editingFavorite = matchedFavorite
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text(L10n.tr("places.action.edit"))
+                                .font(.caption.weight(.bold))
                         }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(RelocTheme.accent.opacity(0.14), in: Capsule())
+                        .foregroundStyle(RelocTheme.accent)
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: isQuickSaveFavoriteExpanded ? "chevron.up" : "plus")
-                            .font(.system(size: 10.5, weight: .bold))
-                        Text(isQuickSaveFavoriteExpanded ? L10n.tr("common.cancel") : L10n.tr("common.save"))
-                            .font(.caption.weight(.bold))
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        RelocTheme.hapticLight()
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            if !isQuickSaveFavoriteExpanded {
+                                if newFavoriteName.isEmpty {
+                                    newFavoriteName = viewModel.selectedPlaceName
+                                }
+                                isQuickSaveFavoriteExpanded = true
+                            } else {
+                                isQuickSaveFavoriteExpanded = false
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: isQuickSaveFavoriteExpanded ? "chevron.up" : "plus")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text(isQuickSaveFavoriteExpanded ? L10n.tr("common.cancel") : L10n.tr("common.save"))
+                                .font(.caption.weight(.bold))
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(
+                            isQuickSaveFavoriteExpanded ? Color.secondary.opacity(0.14) : RelocTheme.accent,
+                            in: Capsule()
+                        )
+                        .foregroundStyle(isQuickSaveFavoriteExpanded ? Color.primary : Color.white)
                     }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(
-                        isQuickSaveFavoriteExpanded ? Color.secondary.opacity(0.14) : RelocTheme.accent,
-                        in: Capsule()
-                    )
-                    .foregroundStyle(isQuickSaveFavoriteExpanded ? Color.primary : Color.white)
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
-            if isQuickSaveFavoriteExpanded {
+            if !alreadySaved && isQuickSaveFavoriteExpanded {
                 Divider()
 
                 VStack(spacing: 8) {
@@ -655,6 +765,7 @@ struct PlacesSheet: View {
         let groupTint = FavoriteGroupColor.color(for: fav.group)
         let active = isActiveTarget(fav.latitude, fav.longitude)
         let isCopied = copiedItemID == fav.id
+        let canMoveToTop = groupScopedFavorites.first?.id != fav.id && groupScopedFavorites.count >= 2
 
         return HStack(spacing: 11) {
             Button {
@@ -727,74 +838,97 @@ struct PlacesSheet: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .allowsHitTesting(!isReorderingFavorites)
 
-            Menu {
-                Button {
-                    selectFavorite(fav)
+            if !isReorderingFavorites {
+                Menu {
+                    Button {
+                        selectFavorite(fav)
+                    } label: {
+                        Label(
+                            viewModel.controlMode == .route && !viewModel.isRouteSessionActive
+                                ? L10n.tr("places.action.add_waypoint")
+                                : L10n.tr("places.action.locate"),
+                            systemImage: viewModel.controlMode == .route && !viewModel.isRouteSessionActive ? "plus.circle" : "location.fill"
+                        )
+                    }
+                    if canMoveToTop {
+                        Button {
+                            RelocTheme.hapticLight()
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                viewModel.moveFavoriteToTop(
+                                    id: fav.id,
+                                    withinSubset: selectedGroupFilter != nil ? groupScopedFavorites.map(\.id) : nil
+                                )
+                            }
+                        } label: {
+                            Label(L10n.tr("places.action.move_to_top"), systemImage: "arrow.up.to.line")
+                        }
+                    }
+                    Button {
+                        editingFavorite = fav
+                    } label: {
+                        Label(L10n.tr("places.action.edit"), systemImage: "pencil")
+                    }
+                    Button {
+                        copyCoordinates(id: fav.id, name: fav.name, lat: fav.latitude, lon: fav.longitude, alt: fav.altitude)
+                    } label: {
+                        Label(L10n.tr("places.action.copy_coords"), systemImage: "doc.on.doc")
+                    }
+                    Button {
+                        dismiss()
+                        onExportFavoriteGPX(fav)
+                    } label: {
+                        Label(L10n.tr("gpx.action.export"), systemImage: "square.and.arrow.up")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        viewModel.deleteFavorite(id: fav.id)
+                    } label: {
+                        Label(L10n.tr("common.delete"), systemImage: "trash")
+                    }
                 } label: {
-                    Label(
-                        viewModel.controlMode == .route && !viewModel.isRouteSessionActive
-                            ? L10n.tr("places.action.add_waypoint")
-                            : L10n.tr("places.action.locate"),
-                        systemImage: viewModel.controlMode == .route && !viewModel.isRouteSessionActive ? "plus.circle" : "location.fill"
-                    )
+                    Image(systemName: isCopied ? "checkmark.circle.fill" : "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isCopied ? RelocTheme.emerald : Color(uiColor: .secondaryLabel))
+                        .frame(width: 30, height: 30)
+                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
+                }
+                .tint(.primary)
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 3)
+        .swipeActions(edge: .trailing) {
+            if !isReorderingFavorites {
+                Button(role: .destructive) {
+                    viewModel.deleteFavorite(id: fav.id)
+                } label: {
+                    Label(L10n.tr("common.delete"), systemImage: "trash")
                 }
                 Button {
                     editingFavorite = fav
                 } label: {
                     Label(L10n.tr("places.action.edit"), systemImage: "pencil")
                 }
-                Button {
-                    copyCoordinates(id: fav.id, name: fav.name, lat: fav.latitude, lon: fav.longitude, alt: fav.altitude)
-                } label: {
-                    Label(L10n.tr("places.action.copy_coords"), systemImage: "doc.on.doc")
-                }
+                .tint(.orange)
                 Button {
                     dismiss()
                     onExportFavoriteGPX(fav)
                 } label: {
-                    Label(L10n.tr("gpx.action.export"), systemImage: "square.and.arrow.up")
+                    Label(L10n.tr("gpx.action.export_short"), systemImage: "square.and.arrow.up")
                 }
-                Divider()
-                Button(role: .destructive) {
-                    viewModel.deleteFavorite(id: fav.id)
-                } label: {
-                    Label(L10n.tr("common.delete"), systemImage: "trash")
-                }
-            } label: {
-                Image(systemName: isCopied ? "checkmark.circle.fill" : "ellipsis")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isCopied ? RelocTheme.emerald : Color(uiColor: .secondaryLabel))
-                    .frame(width: 30, height: 30)
-                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
+                .tint(RelocTheme.accent)
             }
-            .tint(.primary)
-            .buttonStyle(.plain)
-        }
-        .padding(.vertical, 3)
-        .swipeActions(edge: .trailing) {
-            Button(role: .destructive) {
-                viewModel.deleteFavorite(id: fav.id)
-            } label: {
-                Label(L10n.tr("common.delete"), systemImage: "trash")
-            }
-            Button {
-                editingFavorite = fav
-            } label: {
-                Label(L10n.tr("places.action.edit"), systemImage: "pencil")
-            }
-            .tint(.orange)
-            Button {
-                dismiss()
-                onExportFavoriteGPX(fav)
-            } label: {
-                Label(L10n.tr("gpx.action.export_short"), systemImage: "square.and.arrow.up")
-            }
-            .tint(RelocTheme.accent)
         }
     }
 
     // MARK: - Tab 1: Routes
+
+    private func moveFilteredRoutes(from source: IndexSet, to destination: Int) {
+        guard normalizedQuery.isEmpty else { return }
+        viewModel.moveSavedRoutes(fromOffsets: source, toOffset: destination)
+    }
 
     @ViewBuilder
     private var routesTabContent: some View {
@@ -808,12 +942,16 @@ struct PlacesSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 2)
+                .moveDisabled(true)
+                .deleteDisabled(true)
             }
         }
         if !viewModel.isRouteSessionActive || (viewModel.plannedRoutePoints.count >= 2 && !viewModel.isPlanningRoute) {
             Section {
                 if viewModel.plannedRoutePoints.count >= 2 && !viewModel.isPlanningRoute {
                     quickSaveCurrentRouteCard
+                        .moveDisabled(true)
+                        .deleteDisabled(true)
                 }
                 if !viewModel.isRouteSessionActive {
                     Button {
@@ -840,6 +978,8 @@ struct PlacesSheet: View {
                         .padding(.vertical, 2)
                     }
                     .tint(.primary)
+                    .moveDisabled(true)
+                    .deleteDisabled(true)
                 }
             }
         }
@@ -853,15 +993,21 @@ struct PlacesSheet: View {
             } else {
                 ForEach(filteredRoutes) { route in
                     savedRouteRow(route)
+                        .moveDisabled(!normalizedQuery.isEmpty)
+                        .deleteDisabled(isReorderingRoutes)
                 }
+                .onMove(perform: moveFilteredRoutes)
             }
         } header: {
-            HStack {
+            HStack(spacing: 10) {
                 Text(L10n.tr("places.routes.header"))
                 Spacer()
                 Text("\(filteredRoutes.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                if isReorderingRoutes || (normalizedQuery.isEmpty && filteredRoutes.count >= 2) {
+                    sectionReorderToggleButton(isReordering: $isReorderingRoutes)
+                }
             }
         }
     }
@@ -990,6 +1136,7 @@ struct PlacesSheet: View {
     private func savedRouteRow(_ route: SavedRoute) -> some View {
         let eta = RouteGeometry.formatETA(seconds: route.totalDistanceMeters / max(0.3, route.speedMetersPerSecond))
         let typeTint: Color = route.isFreehand ? Color(red: 0.48, green: 0.36, blue: 0.95) : RelocTheme.accent
+        let canMoveToTop = viewModel.savedRoutes.first?.id != route.id && viewModel.savedRoutes.count >= 2
 
         return HStack(spacing: 12) {
             Button {
@@ -1075,18 +1222,61 @@ struct PlacesSheet: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .allowsHitTesting(!isReorderingRoutes)
 
-            Menu {
-                Button {
-                    loadRoute(route)
+            if !isReorderingRoutes {
+                Menu {
+                    Button {
+                        loadRoute(route)
+                    } label: {
+                        Label(L10n.tr("places.action.load_route"), systemImage: "play.circle")
+                    }
+                    if canMoveToTop {
+                        Button {
+                            RelocTheme.hapticLight()
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                viewModel.moveSavedRouteToTop(id: route.id)
+                            }
+                        } label: {
+                            Label(L10n.tr("places.action.move_to_top"), systemImage: "arrow.up.to.line")
+                        }
+                    }
+                    Button {
+                        dismiss()
+                        onExportGPX(route)
+                    } label: {
+                        Label(L10n.tr("gpx.action.export"), systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        renameText = route.name
+                        renamingRoute = route
+                    } label: {
+                        Label(L10n.tr("common.rename"), systemImage: "pencil")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        viewModel.deleteSavedRoute(id: route.id)
+                    } label: {
+                        Label(L10n.tr("common.delete"), systemImage: "trash")
+                    }
                 } label: {
-                    Label(L10n.tr("places.action.load_route"), systemImage: "play.circle")
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                        .frame(width: 30, height: 30)
+                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
                 }
-                Button {
-                    dismiss()
-                    onExportGPX(route)
+                .tint(.primary)
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 4)
+        .swipeActions(edge: .trailing) {
+            if !isReorderingRoutes {
+                Button(role: .destructive) {
+                    viewModel.deleteSavedRoute(id: route.id)
                 } label: {
-                    Label(L10n.tr("gpx.action.export"), systemImage: "square.and.arrow.up")
+                    Label(L10n.tr("common.delete"), systemImage: "trash")
                 }
                 Button {
                     renameText = route.name
@@ -1094,43 +1284,15 @@ struct PlacesSheet: View {
                 } label: {
                     Label(L10n.tr("common.rename"), systemImage: "pencil")
                 }
-                Divider()
-                Button(role: .destructive) {
-                    viewModel.deleteSavedRoute(id: route.id)
+                .tint(.orange)
+                Button {
+                    dismiss()
+                    onExportGPX(route)
                 } label: {
-                    Label(L10n.tr("common.delete"), systemImage: "trash")
+                    Label(L10n.tr("gpx.action.export_short"), systemImage: "square.and.arrow.up")
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(uiColor: .secondaryLabel))
-                    .frame(width: 30, height: 30)
-                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
+                .tint(RelocTheme.accent)
             }
-            .tint(.primary)
-            .buttonStyle(.plain)
-        }
-        .padding(.vertical, 4)
-        .swipeActions(edge: .trailing) {
-            Button(role: .destructive) {
-                viewModel.deleteSavedRoute(id: route.id)
-            } label: {
-                Label(L10n.tr("common.delete"), systemImage: "trash")
-            }
-            Button {
-                renameText = route.name
-                renamingRoute = route
-            } label: {
-                Label(L10n.tr("common.rename"), systemImage: "pencil")
-            }
-            .tint(.orange)
-            Button {
-                dismiss()
-                onExportGPX(route)
-            } label: {
-                Label(L10n.tr("gpx.action.export_short"), systemImage: "square.and.arrow.up")
-            }
-            .tint(RelocTheme.accent)
         }
     }
 
@@ -1199,21 +1361,18 @@ struct PlacesSheet: View {
         }
     }
 
-    private func isRecentFavorited(_ item: RecentLocation) -> Bool {
-        viewModel.favorites.contains {
-            abs($0.latitude - item.latitude) < 1e-4 && abs($0.longitude - item.longitude) < 1e-4
-        }
-    }
-
     private func selectRecent(_ item: RecentLocation) {
         RelocTheme.hapticLight()
+        let matchedFav = viewModel.matchingFavorite(forLatitude: item.latitude, longitude: item.longitude)
+        let resolvedName = matchedFav?.name ?? item.name
+        let resolvedSubtitle = matchedFav?.subtitle ?? item.subtitle
         if viewModel.controlMode == .route && !viewModel.isRouteSessionActive {
             if viewModel.routeCreationMode == .freehand {
                 onSelect(viewModel.toMapCoordinate(CLLocationCoordinate2D(latitude: item.latitude, longitude: item.longitude)))
             } else {
                 viewModel.addRouteWaypointWGS(
                     RoutePoint(latitude: item.latitude, longitude: item.longitude, altitude: item.altitude),
-                    name: item.name
+                    name: resolvedName
                 )
                 if let last = viewModel.routeMapWaypointCoordinates.last {
                     onSelect(last)
@@ -1224,8 +1383,8 @@ struct PlacesSheet: View {
         } else {
             viewModel.selectWGSLocation(
                 TargetLocation(latitude: item.latitude, longitude: item.longitude, altitude: item.altitude),
-                name: item.name,
-                address: item.subtitle
+                name: resolvedName,
+                address: resolvedSubtitle
             )
             onSelect(viewModel.pendingMapCoordinate ?? viewModel.activeMapCoordinate)
         }
@@ -1233,7 +1392,10 @@ struct PlacesSheet: View {
     }
 
     private func recentRow(_ item: RecentLocation) -> some View {
-        let saved = isRecentFavorited(item)
+        let matchedFav = viewModel.matchingFavorite(forLatitude: item.latitude, longitude: item.longitude)
+        let saved = matchedFav != nil
+        let displayName = matchedFav?.name ?? item.name
+        let displaySubtitle = matchedFav?.subtitle ?? item.subtitle
         return HStack(spacing: 11) {
             Button {
                 selectRecent(item)
@@ -1249,11 +1411,11 @@ struct PlacesSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2.5) {
-                        Text(item.name)
+                        Text(displayName)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
-                        if let subtitle = item.subtitle, !subtitle.isEmpty {
+                        if let subtitle = displaySubtitle, !subtitle.isEmpty {
                             Text(subtitle)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -1307,7 +1469,7 @@ struct PlacesSheet: View {
                 )
             }
             Button {
-                copyCoordinates(id: item.id, name: item.name, lat: item.latitude, lon: item.longitude, alt: item.altitude)
+                copyCoordinates(id: item.id, name: displayName, lat: item.latitude, lon: item.longitude, alt: item.altitude)
             } label: {
                 Label(L10n.tr("places.action.copy_coords"), systemImage: "doc.on.doc")
             }

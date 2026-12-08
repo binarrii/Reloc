@@ -61,6 +61,9 @@ struct ContentView: View {
                 viewModel.processPendingInboxFiles()
             }
         }
+        .sheet(isPresented: $viewModel.showLocationShortcutSetupSheet) {
+            LocationShortcutSetupSheet(viewModel: viewModel)
+        }
         .alert(L10n.tr("common.alert.title"), isPresented: Binding(
             get: { viewModel.alertMessage != nil },
             set: { if !$0 { viewModel.alertMessage = nil } }

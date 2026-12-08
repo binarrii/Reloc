@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 
 struct ConfigurationView: View {
+    private static let repositoryURL = URL(string: "https://github.com/binarrii/Reloc")!
+
     @ObservedObject var viewModel: RelocViewModel
     @Environment(\.openURL) private var openURL
     @State private var copiedPrefsURL = false
@@ -197,6 +199,42 @@ struct ConfigurationView: View {
                         SettingsIconBadge(systemName: "stop.circle.fill", color: RelocTheme.crimson)
                     }
 
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.tr("intent.refresh.title"))
+                                .font(.subheadline.weight(.semibold))
+                            Text(L10n.tr("settings.shortcuts.refresh_summary"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        SettingsIconBadge(systemName: "arrow.triangle.2.circlepath.circle.fill", color: .orange)
+                    }
+
+                    Button {
+                        RelocTheme.hapticLight()
+                        viewModel.presentLocationShortcutSetupSheet(missingTriggered: false)
+                    } label: {
+                        HStack {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(L10n.tr("settings.shortcuts.bridge_title"))
+                                        .foregroundStyle(.primary)
+                                    Text(L10n.format("settings.shortcuts.bridge_subtitle", viewModel.effectiveLocationShortcutName))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                SettingsIconBadge(systemName: "arrow.up.forward.app.fill", color: .purple)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.forward")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .tint(.primary)
+
                     Button {
                         if let url = URL(string: "shortcuts://") {
                             openURL(url)
@@ -369,6 +407,62 @@ struct ConfigurationView: View {
                 } footer: {
                     Text(L10n.tr("settings.backup.footer"))
                 }
+
+                Section {
+                    LabeledContent {
+                        Text(versionText)
+                            .monospacedDigit()
+                            .environment(\.layoutDirection, .leftToRight)
+                    } label: {
+                        Label {
+                            Text(L10n.tr("settings.about.version"))
+                        } icon: {
+                            SettingsIconBadge(systemName: "tag.fill", color: RelocTheme.accent)
+                        }
+                    }
+
+                    LabeledContent {
+                        Text(buildNumberText)
+                            .monospacedDigit()
+                            .environment(\.layoutDirection, .leftToRight)
+                    } label: {
+                        Label {
+                            Text(L10n.tr("settings.about.build"))
+                        } icon: {
+                            SettingsIconBadge(systemName: "hammer.fill", color: .orange)
+                        }
+                    }
+
+                    LabeledContent {
+                        Text(buildDateText)
+                            .monospacedDigit()
+                    } label: {
+                        Label {
+                            Text(L10n.tr("settings.about.built"))
+                        } icon: {
+                            SettingsIconBadge(systemName: "calendar", color: .teal)
+                        }
+                    }
+
+                    Link(destination: Self.repositoryURL) {
+                        HStack {
+                            Label {
+                                Text(L10n.tr("settings.about.github"))
+                                    .foregroundStyle(.primary)
+                            } icon: {
+                                SettingsIconBadge(systemName: "star.fill", color: .indigo)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.up.forward")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                } header: {
+                    Text(L10n.tr("settings.section.about"))
+                } footer: {
+                    Text(L10n.tr("settings.about.footer"))
+                }
             }
             .navigationTitle(L10n.tr("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
@@ -379,5 +473,50 @@ struct ConfigurationView: View {
                 AntiSnapbackRulesSheet()
             }
         }
+    }
+
+    private var versionText: String {
+        let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (version?.isEmpty == false ? version : nil) ?? "1.1.3"
+    }
+
+    private var buildNumberText: String {
+        let build = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (build?.isEmpty == false ? build : nil) ?? L10n.tr("settings.about.unknown")
+    }
+
+    private var buildDate: Date? {
+        if let raw = (Bundle.main.object(forInfoDictionaryKey: "RelocBuildTimestamp") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            let fractional = ISO8601DateFormatter()
+            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let parsed = fractional.date(from: raw) {
+                return parsed
+            }
+            let standard = ISO8601DateFormatter()
+            standard.formatOptions = [.withInternetDateTime]
+            if let parsed = standard.date(from: raw) {
+                return parsed
+            }
+        }
+        guard let executableURL = Bundle.main.executableURL,
+              let values = try? executableURL.resourceValues(forKeys: [.contentModificationDateKey])
+        else {
+            return nil
+        }
+        return values.contentModificationDate
+    }
+
+    private var buildDateText: String {
+        guard let buildDate else {
+            return L10n.tr("settings.about.unknown")
+        }
+        return buildDate.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .shortened)
+                .locale(viewModel.appLanguage.locale)
+        )
     }
 }

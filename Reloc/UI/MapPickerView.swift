@@ -17,7 +17,13 @@ struct MapPickerView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
+    private enum SearchProvider: String, CaseIterable {
+        case apple
+        case osm
+    }
+
     @State private var searchText = ""
+    @State private var searchProvider: SearchProvider = .apple
     @State private var searchResults: [PlaceSearchResult] = []
     @State private var isSearching = false
     @State private var searchGeneration = 0
@@ -29,6 +35,10 @@ struct MapPickerView: View {
     @State private var cameraTarget: CLLocationCoordinate2D?
     @State private var pendingFlyToRealLocation = false
     @State private var visibleMapRegion: MKCoordinateRegion?
+    @State private var isPrecisionPicking = false
+    @State private var liveCrosshairMapCoord: CLLocationCoordinate2D?
+    @State private var precisionCenterTarget: CLLocationCoordinate2D?
+    @State private var precisionStepMeters: Int = 5
     private enum ActiveMapSheet: Identifiable {
         case manualCoordinate
         case places
@@ -73,10 +83,35 @@ struct MapPickerView: View {
         viewModel.controlMode == .joystick || viewModel.isJoystickSessionActive
     }
 
+    private var trimmedSearchQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canShowOSMSearchPrompt: Bool {
+        searchProvider == .osm
+            && isSearchFocused
+            && !isSearching
+            && searchResults.isEmpty
+            && searchStatusMessage == nil
+            && !trimmedSearchQuery.isEmpty
+            && parseCoordinateInput(trimmedSearchQuery) == nil
+    }
+
     private var hasSearchDropdown: Bool {
         !searchResults.isEmpty
             || !searchCompleter.suggestions.isEmpty
             || searchStatusMessage != nil
+            || canShowOSMSearchPrompt
+    }
+
+    private var canUsePrecisionPicker: Bool {
+        !viewModel.isFreehandDrawing
+            && !viewModel.isJoystickSessionActive
+            && !(isRouteMode && viewModel.isRouteSessionActive)
+    }
+
+    private var effectiveCrosshairCoord: CLLocationCoordinate2D {
+        liveCrosshairMapCoord ?? visibleMapRegion?.center ?? viewModel.activeMapCoordinate
     }
 
     private var currentSearchRegion: MKCoordinateRegion {
@@ -117,12 +152,19 @@ struct MapPickerView: View {
                     canDragRouteWaypoints: viewModel.canDragRouteWaypoints,
                     mapSource: viewModel.mapSource,
                     cameraTarget: $cameraTarget,
+                    precisionCenterTarget: $precisionCenterTarget,
                     onTapCoordinate: { coord in
                         handleMapTap(coord)
                     },
                     onRegionChange: { region in
                         visibleMapRegion = region
+                        if isPrecisionPicking {
+                            liveCrosshairMapCoord = region.center
+                        }
                     },
+                    onLiveCenterChange: isPrecisionPicking ? { coord in
+                        liveCrosshairMapCoord = coord
+                    } : nil,
                     onFinishFreehandStroke: { coords in
                         RelocTheme.hapticMedium()
                         viewModel.commitFreehandStroke(mapCoordinates: coords)
@@ -138,6 +180,8 @@ struct MapPickerView: View {
                     activeCoordinate: viewModel.activeMapCoordinate,
                     activeHeadingDegrees: viewModel.activeHeadingDegrees,
                     isSessionRunning: viewModel.snapshot.isRunning,
+                    activePinTitle: viewModel.snapshot.isRunning ? L10n.tr("map.pin.active") : viewModel.selectedPlaceName,
+                    pendingPinTitle: viewModel.selectedPlaceName,
                     pendingCoordinate: (isRouteMode || viewModel.isJoystickSessionActive) ? nil : viewModel.pendingMapCoordinate,
                     routePolyline: viewModel.routeMapPolylineCoordinates,
                     routeWaypoints: viewModel.routeMapWaypointCoordinates,
@@ -148,12 +192,22 @@ struct MapPickerView: View {
                     canDragRouteWaypoints: viewModel.canDragRouteWaypoints,
                     mapStyle: viewModel.mapStyle,
                     cameraTarget: $cameraTarget,
+                    precisionCenterTarget: $precisionCenterTarget,
                     onTapCoordinate: { coord in
                         handleMapTap(coord)
                     },
+                    onSelectMapFeature: { feature in
+                        handleMapFeatureTap(feature)
+                    },
                     onRegionChange: { region in
                         visibleMapRegion = region
+                        if isPrecisionPicking {
+                            liveCrosshairMapCoord = region.center
+                        }
                     },
+                    onLiveCenterChange: isPrecisionPicking ? { coord in
+                        liveCrosshairMapCoord = coord
+                    } : nil,
                     onFinishFreehandStroke: { coords in
                         RelocTheme.hapticMedium()
                         viewModel.commitFreehandStroke(mapCoordinates: coords)
@@ -164,6 +218,10 @@ struct MapPickerView: View {
                     }
                 )
                 .ignoresSafeArea()
+            }
+
+            if isPrecisionPicking && !viewModel.isFreehandDrawing {
+                PrecisionCrosshairOverlay()
             }
 
             VStack(spacing: 10) {
@@ -190,6 +248,8 @@ struct MapPickerView: View {
                 Group {
                     if viewModel.isFreehandDrawing && !viewModel.isRouteSessionActive {
                         compactFreehandDrawingCard
+                    } else if isPrecisionPicking {
+                        precisionPickerCard
                     } else if isRouteMode {
                         routeControlCard
                     } else if isJoystickMode {
@@ -230,11 +290,16 @@ struct MapPickerView: View {
             handleSearchTextChange(newValue)
         }
         .relocOnChange(of: isSearchFocused) { focused in
-            if focused {
+            if focused && searchProvider == .apple {
                 let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty, searchCompleter.suggestions.isEmpty, searchResults.isEmpty {
                     handleSearchTextChange(trimmed)
                 }
+            }
+        }
+        .relocOnChange(of: canUsePrecisionPicker) { allowed in
+            if !allowed && isPrecisionPicking {
+                isPrecisionPicking = false
             }
         }
         .sheet(item: $activeSheet, onDismiss: {
@@ -396,6 +461,28 @@ struct MapPickerView: View {
                 .focused($isSearchFocused)
                 .onSubmit { performSearch() }
                 .frame(maxWidth: .infinity, minHeight: 44)
+
+            Button {
+                toggleSearchProvider()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: searchProvider == .apple ? "map.fill" : "globe")
+                        .font(.system(size: 10.5, weight: .bold))
+                    Text(searchProvider == .apple ? L10n.tr("map.search.engine.apple") : L10n.tr("map.search.engine.osm"))
+                        .font(.caption2.weight(.bold))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(
+                    (searchProvider == .osm ? RelocTheme.emerald : RelocTheme.accent).opacity(0.15),
+                    in: Capsule()
+                )
+                .foregroundStyle(searchProvider == .osm ? RelocTheme.emerald : RelocTheme.accent)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .fixedSize(horizontal: true, vertical: false)
 
             Group {
                 if isSearching {
@@ -568,6 +655,22 @@ struct MapPickerView: View {
 
     private var rightControlDock: some View {
         VStack(spacing: 10) {
+            if canUsePrecisionPicker {
+                MapHUDIconButton(
+                    systemName: "plus.viewfinder",
+                    isActive: isPrecisionPicking,
+                    activeColor: RelocTheme.accent
+                ) {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isPrecisionPicking.toggle()
+                    }
+                    if isPrecisionPicking {
+                        liveCrosshairMapCoord = visibleMapRegion?.center ?? viewModel.activeMapCoordinate
+                    }
+                }
+                .accessibilityLabel(L10n.tr("map.precision.title"))
+            }
+
             MapHUDIconButton(systemName: "bookmark.fill") {
                 activeSheet = .places
             }
@@ -813,7 +916,7 @@ struct MapPickerView: View {
     }
 
     private var searchResultsContent: some View {
-        let items = Array(searchResults.prefix(6).enumerated())
+        let items = Array(searchResults.prefix(8).enumerated())
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(items, id: \.element.id) { index, item in
                 Button {
@@ -862,25 +965,65 @@ struct MapPickerView: View {
         }
     }
 
+    private func osmSearchFooterButton(query: String) -> some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Color(uiColor: .separator).opacity(0.45))
+                .frame(height: 0.5)
+            Button {
+                RelocTheme.hapticLight()
+                searchProvider = .osm
+                performOSMSearch(query: query)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RelocTheme.emerald)
+                        .frame(width: 20)
+                    Text(L10n.format("map.search.osm_action", query))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(RelocTheme.emerald)
+                        .lineLimit(1)
+                    Spacer()
+                    Image(systemName: "chevron.forward")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(RelocTheme.emerald.opacity(0.8))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     @ViewBuilder
     private var searchDropdownCard: some View {
-        Group {
+        let trimmed = trimmedSearchQuery
+        let showAppleOSMFooter = searchProvider == .apple
+            && !trimmed.isEmpty
+            && parseCoordinateInput(trimmed) == nil
+            && (!searchResults.isEmpty || !searchCompleter.suggestions.isEmpty)
+
+        VStack(alignment: .leading, spacing: 0) {
             if !searchResults.isEmpty {
-                ViewThatFits(in: .vertical) {
-                    searchResultsContent
+                if searchResults.count > 4 {
                     ScrollView {
                         searchResultsContent
                     }
+                    .frame(maxHeight: 240)
+                } else {
+                    searchResultsContent
                 }
-                .frame(maxHeight: 240)
             } else if !searchCompleter.suggestions.isEmpty {
-                ViewThatFits(in: .vertical) {
-                    searchCompletionsContent
+                if searchCompleter.suggestions.count > 4 {
                     ScrollView {
                         searchCompletionsContent
                     }
+                    .frame(maxHeight: 240)
+                } else {
+                    searchCompletionsContent
                 }
-                .frame(maxHeight: 240)
             } else if let message = searchStatusMessage {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -893,6 +1036,40 @@ struct MapPickerView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
+            } else if canShowOSMSearchPrompt {
+                Button {
+                    RelocTheme.hapticLight()
+                    performOSMSearch(query: trimmed)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "globe")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(RelocTheme.emerald)
+                            .frame(width: 22)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.format("map.search.osm_action", trimmed))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color(uiColor: .label))
+                                .lineLimit(1)
+                            Text(L10n.tr("map.search.osm_submit_hint"))
+                                .font(.caption)
+                                .foregroundStyle(Color(uiColor: .secondaryLabel))
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.forward.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(RelocTheme.emerald)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if showAppleOSMFooter {
+                osmSearchFooterButton(query: trimmed)
             }
         }
         .background {
@@ -957,6 +1134,148 @@ struct MapPickerView: View {
             .padding(.bottom, 2)
     }
 
+    private var precisionPickerCard: some View {
+        let wgs = viewModel.fromMapCoordinate(effectiveCrosshairCoord)
+        return VStack(alignment: .leading, spacing: 11) {
+            sheetGrabber
+
+            HStack(alignment: .center, spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(RelocTheme.accent.opacity(0.16))
+                        .frame(width: 40, height: 40)
+                    Image(systemName: "plus.viewfinder")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(RelocTheme.accent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr("map.precision.title"))
+                        .font(.subheadline.weight(.bold))
+                        .lineLimit(1)
+                    Text(L10n.tr("map.precision.subtitle"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text(String(format: "%.6f, %.6f", wgs.latitude, wgs.longitude))
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(RelocTheme.accent)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    cyclePrecisionStep()
+                } label: {
+                    Text(L10n.format("map.precision.step", precisionStepMeters))
+                        .font(.caption2.monospacedDigit().weight(.bold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(RelocTheme.accent.opacity(0.14), in: Capsule())
+                        .foregroundStyle(RelocTheme.accent)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    RelocTheme.hapticLight()
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isPrecisionPicking = false
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .background(Color.secondary.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.tr("common.cancel"))
+            }
+
+            HStack(spacing: 8) {
+                precisionNudgeButton(systemName: "chevron.left") {
+                    nudgeCrosshair(northMeters: 0, eastMeters: -Double(precisionStepMeters))
+                }
+                precisionNudgeButton(systemName: "chevron.up") {
+                    nudgeCrosshair(northMeters: Double(precisionStepMeters), eastMeters: 0)
+                }
+                precisionNudgeButton(systemName: "chevron.down") {
+                    nudgeCrosshair(northMeters: -Double(precisionStepMeters), eastMeters: 0)
+                }
+                precisionNudgeButton(systemName: "chevron.right") {
+                    nudgeCrosshair(northMeters: 0, eastMeters: Double(precisionStepMeters))
+                }
+            }
+
+            if isRouteMode {
+                RelocPrimaryButton(
+                    title: L10n.tr("map.precision.add_waypoint"),
+                    systemImage: "plus.circle.fill",
+                    gradient: RelocTheme.emeraldGradient
+                ) {
+                    viewModel.addRouteWaypoint(fromMapCoordinate: effectiveCrosshairCoord)
+                }
+            } else {
+                RelocPrimaryButton(
+                    title: L10n.tr("map.precision.confirm"),
+                    systemImage: "checkmark.circle.fill",
+                    gradient: RelocTheme.accentGradient
+                ) {
+                    viewModel.selectLocationFromMap(effectiveCrosshairCoord)
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isPrecisionPicking = false
+                    }
+                }
+            }
+        }
+        .relocGlassCard(cornerRadius: 24, padding: 14)
+        .background {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color.clear)
+                .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .onTapGesture {}
+        }
+    }
+
+    private func precisionNudgeButton(systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func cyclePrecisionStep() {
+        RelocTheme.hapticLight()
+        switch precisionStepMeters {
+        case 1: precisionStepMeters = 5
+        case 5: precisionStepMeters = 25
+        default: precisionStepMeters = 1
+        }
+    }
+
+    private func nudgeCrosshair(northMeters: Double, eastMeters: Double) {
+        RelocTheme.hapticLight()
+        let base = effectiveCrosshairCoord
+        let dLat = northMeters / 111_320.0
+        let dLon = eastMeters / (111_320.0 * max(0.05, cos(base.latitude * .pi / 180.0)))
+        let nextLat = max(-85.0, min(85.0, base.latitude + dLat))
+        var nextLon = base.longitude + dLon
+        if nextLon > 180.0 { nextLon -= 360.0 }
+        if nextLon < -180.0 { nextLon += 360.0 }
+        let next = CLLocationCoordinate2D(latitude: nextLat, longitude: nextLon)
+        liveCrosshairMapCoord = next
+        precisionCenterTarget = next
+    }
+
     private var fixedLocationCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             sheetGrabber
@@ -977,6 +1296,9 @@ struct MapPickerView: View {
                         .lineLimit(1)
                     HStack(spacing: 5) {
                         let hasAddress = !viewModel.selectedPlaceAddress.isEmpty
+                        if viewModel.isResolvingAddress {
+                            ProgressView().controlSize(.mini)
+                        }
                         Text(hasAddress
                              ? viewModel.selectedPlaceAddress
                              : String(format: "%.5f, %.5f", viewModel.inspectedLocation.latitude, viewModel.inspectedLocation.longitude))
@@ -1053,6 +1375,8 @@ struct MapPickerView: View {
                         .frame(width: 34, height: 34)
                         .background(Color.secondary.opacity(0.12), in: Circle())
                 }
+                .disabled(viewModel.isResolvingAddress)
+                .opacity(viewModel.isResolvingAddress ? 0.45 : 1.0)
 
                 if viewModel.pendingLocation != nil {
                     Button {
@@ -2380,6 +2704,55 @@ struct MapPickerView: View {
         }
     }
 
+    private func handleMapFeatureTap(_ feature: MKMapFeatureAnnotation) {
+        if isSearchFocused || hasSearchDropdown {
+            dismissSearchOverlay()
+            return
+        }
+        RelocTheme.hapticLight()
+        if isRouteMode {
+            guard !viewModel.isRouteSessionActive && viewModel.routeCreationMode != .freehand else {
+                return
+            }
+            viewModel.addRouteWaypoint(
+                fromMapCoordinate: feature.coordinate,
+                name: RelocViewModel.normalizePlaceTitle(feature.title)
+            )
+        } else if !viewModel.isJoystickSessionActive {
+            viewModel.selectMapFeature(feature)
+        }
+    }
+
+    private func toggleSearchProvider() {
+        RelocTheme.hapticLight()
+        let nextProvider: SearchProvider = (searchProvider == .apple) ? .osm : .apple
+        searchProvider = nextProvider
+        let trimmed = trimmedSearchQuery
+        searchStatusMessage = nil
+
+        if nextProvider == .osm {
+            searchCompleter.clear()
+            activeSearch?.cancel()
+            activeSearch = nil
+            searchResults = []
+            if !trimmed.isEmpty && parseCoordinateInput(trimmed) == nil {
+                performOSMSearch(query: trimmed)
+            } else {
+                activeNominatimSearchTask?.cancel()
+                activeNominatimSearchTask = nil
+                isSearching = false
+            }
+        } else {
+            activeNominatimSearchTask?.cancel()
+            activeNominatimSearchTask = nil
+            isSearching = false
+            searchResults = []
+            if !trimmed.isEmpty && parseCoordinateInput(trimmed) == nil {
+                searchCompleter.update(query: trimmed, region: currentSearchRegion)
+            }
+        }
+    }
+
     private func clearSearch() {
         searchGeneration += 1
         activeSearch?.cancel()
@@ -2470,6 +2843,18 @@ struct MapPickerView: View {
         }
         guard !trimmed.isEmpty, parseCoordinateInput(trimmed) == nil else {
             searchCompleter.clear()
+            activeNominatimSearchTask?.cancel()
+            activeNominatimSearchTask = nil
+            isSearching = false
+            return
+        }
+        if searchProvider == .osm {
+            searchCompleter.clear()
+            activeSearch?.cancel()
+            activeSearch = nil
+            activeNominatimSearchTask?.cancel()
+            activeNominatimSearchTask = nil
+            isSearching = false
             return
         }
         searchCompleter.update(query: trimmed, region: currentSearchRegion)
@@ -2576,7 +2961,6 @@ struct MapPickerView: View {
         let search = MKLocalSearch(request: req)
         activeSearch = search
         let fallbackQuery = [completion.title, completion.subtitle].filter { !$0.isEmpty }.joined(separator: " ")
-        let regionSnapshot = currentSearchRegion
         search.start { response, error in
             Task { @MainActor in
                 guard activeSearch === search else { return }
@@ -2590,7 +2974,7 @@ struct MapPickerView: View {
                     isSearching = false
                     searchResults = mapped
                 } else {
-                    runNominatimFallbackSearch(query: fallbackQuery, region: regionSnapshot, originalError: error)
+                    runNominatimFallbackSearch(query: fallbackQuery, originalError: error)
                 }
             }
         }
@@ -2638,6 +3022,11 @@ struct MapPickerView: View {
             return
         }
 
+        if searchProvider == .osm {
+            performOSMSearch(query: trimmed)
+            return
+        }
+
         searchGeneration += 1
         activeSearch?.cancel()
         activeNominatimSearchTask?.cancel()
@@ -2659,13 +3048,42 @@ struct MapPickerView: View {
                     isSearching = false
                     searchResults = mapped
                 } else {
-                    runNominatimFallbackSearch(query: trimmed, region: regionSnapshot, originalError: error)
+                    runNominatimFallbackSearch(query: trimmed, originalError: error)
                 }
             }
         }
     }
 
-    private func runNominatimFallbackSearch(query: String, region: MKCoordinateRegion, originalError: Error?) {
+    private func performOSMSearch(query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        isSearchFocused = false
+        searchStatusMessage = nil
+        searchCompleter.clear()
+        activeSearch?.cancel()
+        activeSearch = nil
+        activeNominatimSearchTask?.cancel()
+        searchGeneration += 1
+        let gen = searchGeneration
+        isSearching = true
+        activeNominatimSearchTask = Task { @MainActor in
+            defer {
+                if searchGeneration == gen {
+                    isSearching = false
+                }
+            }
+            let osmResults = await NominatimSearchClient.search(query: trimmed, region: nil, limit: 8)
+            guard !Task.isCancelled, searchGeneration == gen else { return }
+            if !osmResults.isEmpty {
+                searchResults = osmResults
+            } else {
+                searchResults = []
+                searchStatusMessage = L10n.tr("map.search.error.not_found")
+            }
+        }
+    }
+
+    private func runNominatimFallbackSearch(query: String, originalError: Error?) {
         activeNominatimSearchTask?.cancel()
         searchGeneration += 1
         let gen = searchGeneration
@@ -2675,7 +3093,7 @@ struct MapPickerView: View {
                     isSearching = false
                 }
             }
-            let osmResults = await NominatimSearchClient.search(query: query, region: region, limit: 6)
+            let osmResults = await NominatimSearchClient.search(query: query, region: nil, limit: 8)
             guard !Task.isCancelled, searchGeneration == gen else { return }
             if !osmResults.isEmpty {
                 searchResults = osmResults
@@ -2737,7 +3155,6 @@ private final class LocationSearchCompleter: NSObject, ObservableObject, MKLocal
     private let completer = MKLocalSearchCompleter()
     private var debounceTask: Task<Void, Never>?
     private var fallbackTask: Task<Void, Never>?
-    private var nominatimFallbackTask: Task<Void, Never>?
     private var fallbackSearch: MKLocalSearch?
     private var activeQuery = ""
     private var activeRegion = MKCoordinateRegion(
@@ -2755,8 +3172,6 @@ private final class LocationSearchCompleter: NSObject, ObservableObject, MKLocal
     func update(query: String, region: MKCoordinateRegion) {
         debounceTask?.cancel()
         fallbackTask?.cancel()
-        nominatimFallbackTask?.cancel()
-        nominatimFallbackTask = nil
         fallbackSearch?.cancel()
         fallbackSearch = nil
 
@@ -2778,8 +3193,6 @@ private final class LocationSearchCompleter: NSObject, ObservableObject, MKLocal
         debounceTask = nil
         fallbackTask?.cancel()
         fallbackTask = nil
-        nominatimFallbackTask?.cancel()
-        nominatimFallbackTask = nil
         fallbackSearch?.cancel()
         fallbackSearch = nil
         activeQuery = ""
@@ -2808,7 +3221,6 @@ private final class LocationSearchCompleter: NSObject, ObservableObject, MKLocal
 
     private func runFallbackLocalSearch(query: String, region: MKCoordinateRegion) {
         fallbackSearch?.cancel()
-        nominatimFallbackTask?.cancel()
         let req = MKLocalSearch.Request()
         req.naturalLanguageQuery = query
         req.region = region
@@ -2837,21 +3249,7 @@ private final class LocationSearchCompleter: NSObject, ObservableObject, MKLocal
                             isOSMResult: false
                         ))
                     }
-                } else {
-                    self.runNominatimFallback(query: query, region: region)
                 }
-            }
-        }
-    }
-
-    private func runNominatimFallback(query: String, region: MKCoordinateRegion) {
-        nominatimFallbackTask?.cancel()
-        nominatimFallbackTask = Task { [weak self] in
-            let osmResults = await NominatimSearchClient.search(query: query, region: region, limit: 6)
-            guard !Task.isCancelled, let self, self.activeQuery == query else { return }
-            guard !(self.completerRespondedForActiveQuery && !self.suggestions.isEmpty) else { return }
-            if !osmResults.isEmpty {
-                self.suggestions = osmResults.map { .place($0) }
             }
         }
     }
@@ -2864,8 +3262,6 @@ private final class LocationSearchCompleter: NSObject, ObservableObject, MKLocal
             if !results.isEmpty {
                 self.completerRespondedForActiveQuery = true
                 self.fallbackTask?.cancel()
-                self.nominatimFallbackTask?.cancel()
-                self.nominatimFallbackTask = nil
                 self.fallbackSearch?.cancel()
                 self.fallbackSearch = nil
                 self.suggestions = results.prefix(6).enumerated().map { .completion($1, $0) }
@@ -2881,6 +3277,48 @@ private final class LocationSearchCompleter: NSObject, ObservableObject, MKLocal
             guard let self, !self.activeQuery.isEmpty, fragment == self.activeQuery else { return }
             self.scheduleFallbackSearch(for: self.activeQuery, region: self.activeRegion, delayNanoseconds: 0)
         }
+    }
+}
+
+// MARK: - Precision Crosshair Overlay
+
+private struct PrecisionCrosshairOverlay: View {
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.black.opacity(0.45), lineWidth: 4.5)
+                .frame(width: 36, height: 36)
+            Circle()
+                .stroke(Color.white.opacity(0.95), lineWidth: 2.0)
+                .frame(width: 36, height: 36)
+            Circle()
+                .stroke(RelocTheme.accent, lineWidth: 1.5)
+                .frame(width: 36, height: 36)
+
+            ForEach(0..<4, id: \.self) { idx in
+                ZStack {
+                    Capsule()
+                        .fill(Color.black.opacity(0.5))
+                        .frame(width: 3.5, height: 11.5)
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(width: 1.8, height: 10)
+                }
+                .offset(y: -18)
+                .rotationEffect(.degrees(Double(idx) * 90))
+            }
+
+            Circle()
+                .stroke(Color.black.opacity(0.55), lineWidth: 3.0)
+                .frame(width: 5, height: 5)
+            Circle()
+                .stroke(Color.white, lineWidth: 1.4)
+                .frame(width: 5, height: 5)
+        }
+        .shadow(color: .black.opacity(0.28), radius: 3, y: 1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }
 
@@ -2922,6 +3360,7 @@ private final class HeadingPuckAnnotationView: MKAnnotationView {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         frame = CGRect(x: 0, y: 0, width: 44, height: 44)
         centerOffset = .zero
+        isEnabled = false
         canShowCallout = false
         displayPriority = .required
         collisionMode = .none
@@ -2987,6 +3426,8 @@ private struct InteractiveMKMapView: UIViewRepresentable {
     let activeCoordinate: CLLocationCoordinate2D
     var activeHeadingDegrees: Double? = nil
     let isSessionRunning: Bool
+    var activePinTitle: String = L10n.tr("map.pin.active")
+    var pendingPinTitle: String = L10n.tr("map.pin.pending")
     let pendingCoordinate: CLLocationCoordinate2D?
     var routePolyline: [CLLocationCoordinate2D] = []
     var routeWaypoints: [CLLocationCoordinate2D] = []
@@ -2997,18 +3438,27 @@ private struct InteractiveMKMapView: UIViewRepresentable {
     var canDragRouteWaypoints: Bool = false
     let mapStyle: MapDisplayStyle
     @Binding var cameraTarget: CLLocationCoordinate2D?
+    var precisionCenterTarget: Binding<CLLocationCoordinate2D?> = .constant(nil)
     let onTapCoordinate: (CLLocationCoordinate2D) -> Void
+    var onSelectMapFeature: ((MKMapFeatureAnnotation) -> Void)? = nil
     var onRegionChange: ((MKCoordinateRegion) -> Void)? = nil
+    var onLiveCenterChange: ((CLLocationCoordinate2D) -> Void)? = nil
     var onFinishFreehandStroke: (([CLLocationCoordinate2D]) -> Void)? = nil
     var onMoveRouteWaypoint: ((Int, CLLocationCoordinate2D) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             onTapCoordinate: onTapCoordinate,
+            onSelectMapFeature: onSelectMapFeature,
             onRegionChange: onRegionChange,
+            onLiveCenterChange: onLiveCenterChange,
             onFinishFreehandStroke: onFinishFreehandStroke,
             onMoveRouteWaypoint: onMoveRouteWaypoint
         )
+    }
+
+    static func dismantleUIView(_ uiView: MKFreehandHostView, coordinator: Coordinator) {
+        coordinator.cancelPendingBlankTap()
     }
 
     func makeUIView(context: Context) -> MKFreehandHostView {
@@ -3017,6 +3467,7 @@ private struct InteractiveMKMapView: UIViewRepresentable {
         mapView.delegate = context.coordinator
         mapView.showsCompass = true
         mapView.showsScale = true
+        mapView.selectableMapFeatures = [.pointsOfInterest]
 
         let doubleTap = UITapGestureRecognizer(target: nil, action: nil)
         doubleTap.numberOfTapsRequired = 2
@@ -3042,14 +3493,24 @@ private struct InteractiveMKMapView: UIViewRepresentable {
         )
 
         applyMapStyle(to: mapView)
+        context.coordinator.isSessionRunning = isSessionRunning
         context.coordinator.activeHeadingDegrees = activeHeadingDegrees
+        context.coordinator.canDragRouteWaypoints = canDragRouteWaypoints
 
         if showActivePin {
             let activeAnn = TaggedAnnotation(kind: .active, isDirectional: activeHeadingDegrees != nil)
             activeAnn.coordinate = activeCoordinate
-            activeAnn.title = L10n.tr("map.pin.active")
+            activeAnn.title = activePinTitle
             mapView.addAnnotation(activeAnn)
             context.coordinator.activeAnnotation = activeAnn
+        }
+
+        if let pending = pendingCoordinate {
+            let pendingAnn = TaggedAnnotation(kind: .pending)
+            pendingAnn.coordinate = pending
+            pendingAnn.title = pendingPinTitle
+            mapView.addAnnotation(pendingAnn)
+            context.coordinator.pendingAnnotation = pendingAnn
         }
 
         context.coordinator.syncRoute(on: mapView, polyline: routePolyline, waypoints: routeWaypoints, isRunning: isSessionRunning)
@@ -3070,7 +3531,9 @@ private struct InteractiveMKMapView: UIViewRepresentable {
     func updateUIView(_ uiView: MKFreehandHostView, context: Context) {
         let mapView = uiView.mapView
         context.coordinator.onTapCoordinate = onTapCoordinate
+        context.coordinator.onSelectMapFeature = onSelectMapFeature
         context.coordinator.onRegionChange = onRegionChange
+        context.coordinator.onLiveCenterChange = onLiveCenterChange
         context.coordinator.onFinishFreehandStroke = onFinishFreehandStroke
         context.coordinator.onMoveRouteWaypoint = onMoveRouteWaypoint
         context.coordinator.isSessionRunning = isSessionRunning
@@ -3098,9 +3561,8 @@ private struct InteractiveMKMapView: UIViewRepresentable {
                 context.coordinator.activeAnnotation = nil
             }
             if let activeAnn = context.coordinator.activeAnnotation {
-                let activeTitle = L10n.tr("map.pin.active")
-                if activeAnn.title != activeTitle {
-                    activeAnn.title = activeTitle
+                if activeAnn.title != activePinTitle {
+                    activeAnn.title = activePinTitle
                 }
                 if abs(activeAnn.coordinate.latitude - activeCoordinate.latitude) > 1e-9 ||
                    abs(activeAnn.coordinate.longitude - activeCoordinate.longitude) > 1e-9 {
@@ -3116,11 +3578,12 @@ private struct InteractiveMKMapView: UIViewRepresentable {
                     )
                 } else if let markerView = mapView.view(for: activeAnn) as? MKMarkerAnnotationView {
                     markerView.markerTintColor = isSessionRunning ? UIColor(RelocTheme.emerald) : UIColor(RelocTheme.accent)
+                    markerView.glyphImage = UIImage(systemName: isSessionRunning ? "location.fill" : "mappin")
                 }
             } else {
                 let activeAnn = TaggedAnnotation(kind: .active, isDirectional: wantDirectional)
                 activeAnn.coordinate = activeCoordinate
-                activeAnn.title = L10n.tr("map.pin.active")
+                activeAnn.title = activePinTitle
                 mapView.addAnnotation(activeAnn)
                 context.coordinator.activeAnnotation = activeAnn
             }
@@ -3130,10 +3593,9 @@ private struct InteractiveMKMapView: UIViewRepresentable {
         }
 
         if let pending = pendingCoordinate {
-            let pendingTitle = L10n.tr("map.pin.pending")
             if let existing = context.coordinator.pendingAnnotation {
-                if existing.title != pendingTitle {
-                    existing.title = pendingTitle
+                if existing.title != pendingPinTitle {
+                    existing.title = pendingPinTitle
                 }
                 if abs(existing.coordinate.latitude - pending.latitude) > 1e-9 ||
                    abs(existing.coordinate.longitude - pending.longitude) > 1e-9 {
@@ -3142,7 +3604,7 @@ private struct InteractiveMKMapView: UIViewRepresentable {
             } else {
                 let ann = TaggedAnnotation(kind: .pending)
                 ann.coordinate = pending
-                ann.title = pendingTitle
+                ann.title = pendingPinTitle
                 mapView.addAnnotation(ann)
                 context.coordinator.pendingAnnotation = ann
             }
@@ -3152,6 +3614,14 @@ private struct InteractiveMKMapView: UIViewRepresentable {
         }
 
         context.coordinator.syncRoute(on: mapView, polyline: routePolyline, waypoints: routeWaypoints, isRunning: isSessionRunning)
+
+        if let nudge = precisionCenterTarget.wrappedValue {
+            mapView.setCenter(nudge, animated: true)
+            let binding = precisionCenterTarget
+            DispatchQueue.main.async {
+                binding.wrappedValue = nil
+            }
+        }
 
         if let target = cameraTarget {
             let region = MKCoordinateRegion(
@@ -3207,7 +3677,9 @@ private struct InteractiveMKMapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var onTapCoordinate: (CLLocationCoordinate2D) -> Void
+        var onSelectMapFeature: ((MKMapFeatureAnnotation) -> Void)?
         var onRegionChange: ((MKCoordinateRegion) -> Void)?
+        var onLiveCenterChange: ((CLLocationCoordinate2D) -> Void)?
         var onFinishFreehandStroke: (([CLLocationCoordinate2D]) -> Void)?
         var onMoveRouteWaypoint: ((Int, CLLocationCoordinate2D) -> Void)?
         weak var doubleTapRecognizer: UITapGestureRecognizer?
@@ -3224,6 +3696,10 @@ private struct InteractiveMKMapView: UIViewRepresentable {
         var lastWaypointsSignature = ""
         var lastRunningColorState = false
 
+        private var pendingBlankTapWork: DispatchWorkItem?
+        private var lastFeatureSelectUptime: TimeInterval = -100
+        private var lastReportedLiveCenter: CLLocationCoordinate2D?
+
         private var twoFingerStartRect: MKMapRect?
         private var twoFingerAnchorPoint: MKMapPoint?
         private var twoFingerPanActive = false
@@ -3234,14 +3710,23 @@ private struct InteractiveMKMapView: UIViewRepresentable {
 
         init(
             onTapCoordinate: @escaping (CLLocationCoordinate2D) -> Void,
+            onSelectMapFeature: ((MKMapFeatureAnnotation) -> Void)?,
             onRegionChange: ((MKCoordinateRegion) -> Void)?,
+            onLiveCenterChange: ((CLLocationCoordinate2D) -> Void)?,
             onFinishFreehandStroke: (([CLLocationCoordinate2D]) -> Void)?,
             onMoveRouteWaypoint: ((Int, CLLocationCoordinate2D) -> Void)?
         ) {
             self.onTapCoordinate = onTapCoordinate
+            self.onSelectMapFeature = onSelectMapFeature
             self.onRegionChange = onRegionChange
+            self.onLiveCenterChange = onLiveCenterChange
             self.onFinishFreehandStroke = onFinishFreehandStroke
             self.onMoveRouteWaypoint = onMoveRouteWaypoint
+        }
+
+        func cancelPendingBlankTap() {
+            pendingBlankTapWork?.cancel()
+            pendingBlankTapWork = nil
         }
 
         private func resetTwoFingerAnchor(on mapView: MKMapView, midPoint: CGPoint) {
@@ -3379,6 +3864,9 @@ private struct InteractiveMKMapView: UIViewRepresentable {
             }
             singleTapRecognizer?.isEnabled = !enabled
             doubleTapRecognizer?.isEnabled = !enabled
+            if enabled {
+                cancelPendingBlankTap()
+            }
         }
 
         private static func polylineSignature(for polyline: [CLLocationCoordinate2D]) -> String {
@@ -3459,7 +3947,9 @@ private struct InteractiveMKMapView: UIViewRepresentable {
             if gestureRecognizer === singleTapRecognizer {
                 var currentView = touch.view
                 while let v = currentView {
-                    if v is MKAnnotationView {
+                    if let annView = v as? MKAnnotationView,
+                       annView.annotation is RoutePinAnnotation,
+                       canDragRouteWaypoints {
                         return false
                     }
                     currentView = v.superview
@@ -3472,21 +3962,71 @@ private struct InteractiveMKMapView: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            // Allow MKMapView's native double-tap zoom to fire alongside our guard recognizer
-            // so single-tap pin placement is suppressed on double-tap zoom.
-            gestureRecognizer === doubleTapRecognizer || otherGestureRecognizer === doubleTapRecognizer
+            // Allow MKMapView's native double-tap zoom and internal vector POI tap recognizer
+            // to fire alongside our recognizers.
+            if gestureRecognizer === doubleTapRecognizer || otherGestureRecognizer === doubleTapRecognizer {
+                return true
+            }
+            if gestureRecognizer === singleTapRecognizer,
+               let otherTap = otherGestureRecognizer as? UITapGestureRecognizer,
+               otherTap.numberOfTapsRequired == 1 {
+                return true
+            }
+            return false
         }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
             guard let mapView = gesture.view as? MKMapView else { return }
+            cancelPendingBlankTap()
+            if ProcessInfo.processInfo.systemUptime - lastFeatureSelectUptime < 0.35 {
+                return
+            }
             let point = gesture.location(in: mapView)
             let coord = mapView.convert(point, toCoordinateFrom: mapView)
-            onTapCoordinate(coord)
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.pendingBlankTapWork = nil
+                guard ProcessInfo.processInfo.systemUptime - self.lastFeatureSelectUptime >= 0.25 else {
+                    return
+                }
+                self.onTapCoordinate(coord)
+            }
+            pendingBlankTapWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.23, execute: work)
+        }
+
+        func mapView(_ mapView: MKMapView, didSelect annotation: MKAnnotation) {
+            if let feature = annotation as? MKMapFeatureAnnotation {
+                cancelPendingBlankTap()
+                lastFeatureSelectUptime = ProcessInfo.processInfo.systemUptime
+                mapView.deselectAnnotation(annotation, animated: false)
+                onSelectMapFeature?(feature)
+            } else if annotation is TaggedAnnotation {
+                mapView.deselectAnnotation(annotation, animated: false)
+            }
         }
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
             if let overlay = freehandOverlayView, overlay.isDrawingEnabled {
                 overlay.refreshAnchorOverlay()
+            }
+            if let onLiveCenterChange {
+                let center = mapView.centerCoordinate
+                let changed: Bool
+                if let last = lastReportedLiveCenter {
+                    changed = abs(last.latitude - center.latitude) > 1e-7
+                        || abs(last.longitude - center.longitude) > 1e-7
+                } else {
+                    changed = true
+                }
+                if changed {
+                    lastReportedLiveCenter = center
+                    DispatchQueue.main.async {
+                        onLiveCenterChange(center)
+                    }
+                }
+            } else {
+                lastReportedLiveCenter = nil
             }
             guard let heading = activeHeadingDegrees,
                   let activeAnn = activeAnnotation,
@@ -3527,6 +4067,7 @@ private struct InteractiveMKMapView: UIViewRepresentable {
                     ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
                 view.annotation = annotation
                 view.displayPriority = .required
+                view.isEnabled = true
                 view.isDraggable = canDragRouteWaypoints
                 switch routePin.role {
                 case .start:
@@ -3550,6 +4091,8 @@ private struct InteractiveMKMapView: UIViewRepresentable {
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? HeadingPuckAnnotationView)
                     ?? HeadingPuckAnnotationView(annotation: annotation, reuseIdentifier: id)
                 view.annotation = annotation
+                view.isEnabled = false
+                view.canShowCallout = false
                 view.configure(
                     headingDegrees: activeHeadingDegrees ?? 0.0,
                     mapHeading: mapView.camera.heading,
@@ -3563,9 +4106,11 @@ private struct InteractiveMKMapView: UIViewRepresentable {
                 ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
             view.annotation = annotation
             view.displayPriority = .required
+            view.isEnabled = false
+            view.canShowCallout = false
             if tagged.kind == .active {
                 view.markerTintColor = isSessionRunning ? UIColor(RelocTheme.emerald) : UIColor(RelocTheme.accent)
-                view.glyphImage = UIImage(systemName: "location.fill")
+                view.glyphImage = UIImage(systemName: isSessionRunning ? "location.fill" : "mappin")
             } else {
                 view.markerTintColor = UIColor(RelocTheme.amber)
                 view.glyphImage = UIImage(systemName: "mappin")

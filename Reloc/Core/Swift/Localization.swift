@@ -157,12 +157,12 @@ public enum L10n {
 
     public static var nominatimAcceptLanguage: String {
         switch resolvedLanguageCode {
-        case "zh-Hans": return "zh-CN,en"
-        case "zh-Hant": return "zh-TW,zh-HK,en"
+        case "zh-Hans": return "zh-CN,zh,en"
+        case "zh-Hant": return "zh-TW,zh-HK,zh-Hant,zh,en"
         case "ja": return "ja,en"
         case "ko": return "ko,en"
         case "ar": return "ar,en"
-        default: return "en,zh-CN"
+        default: return "en"
         }
     }
 

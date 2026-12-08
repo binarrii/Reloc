@@ -88,6 +88,9 @@ public final class RelocViewModel: ObservableObject {
     @Published public var refreshCountdownPreset: RefreshCountdownPreset {
         didSet { store.refreshCountdownPreset = refreshCountdownPreset }
     }
+    @Published public var locationServicesShortcutName: String {
+        didSet { store.locationServicesShortcutName = locationServicesShortcutName }
+    }
 
     // MARK: - Target & Selected Location (WGS-84)
     /// The location currently being sent to the iPhone (or ready to send).
@@ -99,8 +102,13 @@ public final class RelocViewModel: ObservableObject {
     }
     /// Candidate pin dropped on the map while a session is already active (allows browsing before tapping Update).
     @Published public var pendingLocation: TargetLocation?
-    @Published public var selectedPlaceName: String = L10n.tr("map.selected_place")
-    @Published public var selectedPlaceAddress: String = ""
+    @Published public var selectedPlaceName: String = L10n.tr("map.selected_place") {
+        didSet { persistActiveTargetNameIfApplicable() }
+    }
+    @Published public var selectedPlaceAddress: String = "" {
+        didSet { persistActiveTargetAddressIfApplicable() }
+    }
+    @Published public private(set) var isResolvingAddress: Bool = false
 
     // MARK: - Favorites, Recents (30), Saved Routes, & Recovery
     @Published public var favorites: [FavoriteLocation] = []
@@ -263,6 +271,8 @@ public final class RelocViewModel: ObservableObject {
     @Published public private(set) var isLocationReducedAccuracy = false
     @Published public var events: [ProtocolEvent] = []
     @Published public var alertMessage: String?
+    @Published public var showLocationShortcutSetupSheet = false
+    @Published public var locationShortcutMissingTriggered = false
 
     private var mfiSigner: RLMFiSigner?
     private var session: AccessoryLocationSession?
@@ -299,8 +309,11 @@ public final class RelocViewModel: ObservableObject {
     private var restoreNoticeTask: Task<Void, Never>?
     private var isRestoreRefreshGuideActive = false
     private var lastRestoreAuthStatus: CLAuthorizationStatus = .notDetermined
+    private var pendingManualFallbackIsRestore = false
+    private var lastShortcutBridgeLaunchUptime: TimeInterval = 0
     private var geocodeTask: Task<Void, Never>?
     private var geocodeGeneration: Int = 0
+    private var activeReverseGeocodeCleanup: (() -> Void)?
     private var elevationTask: Task<Void, Never>?
     private var elevationGeneration: Int = 0
 
@@ -378,6 +391,7 @@ public final class RelocViewModel: ObservableObject {
         self.mapStyle = store.mapStyle
         self.mapSource = store.mapSource
         self.refreshCountdownPreset = store.refreshCountdownPreset
+        self.locationServicesShortcutName = store.locationServicesShortcutName
         self.targetLocation = store.lastTargetLocation
         let initialPreset = store.routePreset
         self.routePreset = initialPreset
@@ -497,7 +511,7 @@ public final class RelocViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
-        reverseGeocode(wgsLocation: targetLocation)
+        restorePlaceMetadataForActiveTarget()
     }
 
     deinit {
@@ -1087,6 +1101,21 @@ public final class RelocViewModel: ObservableObject {
         RelocAppShortcuts.updateAppShortcutParameters()
     }
 
+    public func moveSavedRoutes(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard !source.isEmpty, savedRoutes.count >= 2 else { return }
+        var updated = savedRoutes
+        updated.move(fromOffsets: source, toOffset: destination)
+        guard updated != savedRoutes else { return }
+        savedRoutes = updated
+        store.saveSavedRoutes(savedRoutes)
+        RelocAppShortcuts.updateAppShortcutParameters()
+    }
+
+    public func moveSavedRouteToTop(id: UUID) {
+        guard let idx = savedRoutes.firstIndex(where: { $0.id == id }), idx > 0 else { return }
+        moveSavedRoutes(fromOffsets: IndexSet(integer: idx), toOffset: 0)
+    }
+
     public func deleteSavedRoute(id: UUID) {
         savedRoutes.removeAll { $0.id == id }
         if activeSavedRouteID == id {
@@ -1356,6 +1385,10 @@ public final class RelocViewModel: ObservableObject {
             store.saveFavorites(favorites)
             store.saveSavedRoutes(savedRoutes)
             RelocAppShortcuts.updateAppShortcutParameters()
+            if let matched = matchedInspectedFavorite {
+                syncStateWithFavorite(matched)
+            }
+            syncRecentsWithFavorites()
 
             let summary = RelocBackupImportSummary(
                 addedFavorites: addedFavorites,
@@ -1506,11 +1539,147 @@ public final class RelocViewModel: ObservableObject {
         pendingLocation ?? targetLocation
     }
 
-    public var isCurrentInspectedFavorite: Bool {
+    public func matchingFavorite(forLatitude latitude: Double, longitude: Double) -> FavoriteLocation? {
+        favorites.first {
+            abs($0.latitude - latitude) < 1e-4 && abs($0.longitude - longitude) < 1e-4
+        }
+    }
+
+    public var matchedInspectedFavorite: FavoriteLocation? {
         let loc = inspectedLocation
-        return favorites.contains {
+        return matchingFavorite(forLatitude: loc.latitude, longitude: loc.longitude)
+    }
+
+    public var isCurrentInspectedFavorite: Bool {
+        matchedInspectedFavorite != nil
+    }
+
+    private func persistActiveTargetNameIfApplicable() {
+        guard pendingLocation == nil, !isRouteSessionActive else { return }
+        let coordText = String(format: "%.5f, %.5f", targetLocation.latitude, targetLocation.longitude)
+        if let normalized = Self.normalizePlaceTitle(selectedPlaceName),
+           normalized != coordText,
+           normalized != L10n.tr("map.selected_place") {
+            store.lastTargetPlaceName = normalized
+        } else {
+            store.lastTargetPlaceName = nil
+        }
+    }
+
+    private func persistActiveTargetAddressIfApplicable() {
+        guard pendingLocation == nil, !isRouteSessionActive else { return }
+        store.lastTargetPlaceAddress = Self.sanitizePersistedSubtitle(selectedPlaceAddress)
+    }
+
+    private func restorePlaceMetadataForActiveTarget() {
+        let loc = targetLocation
+        let savedName = store.lastTargetPlaceName
+        let savedAddress = store.lastTargetPlaceAddress
+        cancelActiveGeocode()
+
+        if let fav = matchingFavorite(forLatitude: loc.latitude, longitude: loc.longitude) {
+            selectedPlaceName = fav.name
+            if let subtitle = Self.sanitizePersistedSubtitle(fav.subtitle) {
+                selectedPlaceAddress = subtitle
+            } else {
+                selectedPlaceAddress = L10n.tr("map.geocoding")
+                reverseGeocode(wgsLocation: loc, preserveExistingTitle: true)
+            }
+            return
+        }
+
+        let coordText = String(format: "%.5f, %.5f", loc.latitude, loc.longitude)
+        let persistedTitle = Self.normalizePlaceTitle(savedName)
+            .flatMap { ($0 != coordText && $0 != L10n.tr("map.selected_place")) ? $0 : nil }
+        let recentMatch = recents.first {
             abs($0.latitude - loc.latitude) < 1e-4 && abs($0.longitude - loc.longitude) < 1e-4
         }
+        let recentTitle = Self.normalizePlaceTitle(recentMatch?.name)
+            .flatMap { ($0 != coordText && $0 != L10n.tr("map.selected_place")) ? $0 : nil }
+
+        if let restoredTitle = persistedTitle ?? recentTitle {
+            selectedPlaceName = restoredTitle
+            if let restoredAddr = Self.sanitizePersistedSubtitle(savedAddress)
+                ?? Self.sanitizePersistedSubtitle(recentMatch?.subtitle) {
+                selectedPlaceAddress = restoredAddr
+            } else {
+                selectedPlaceAddress = L10n.tr("map.geocoding")
+                reverseGeocode(wgsLocation: loc, preserveExistingTitle: true)
+            }
+            return
+        }
+
+        selectedPlaceName = coordText
+        selectedPlaceAddress = L10n.tr("map.geocoding")
+        reverseGeocode(wgsLocation: loc, preserveExistingTitle: false)
+    }
+
+    public nonisolated static func normalizePlaceTitle(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        var seen = Set<String>()
+        var pieces: [String] = []
+        for piece in raw.components(separatedBy: .newlines) {
+            let trimmed = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+            pieces.append(trimmed)
+        }
+        guard !pieces.isEmpty else { return nil }
+        return pieces.joined(separator: " · ")
+    }
+
+    private static func sanitizePersistedSubtitle(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed != L10n.tr("map.geocoding"),
+              trimmed != L10n.tr("map.wgs84_coord") else {
+            return nil
+        }
+        return trimmed
+    }
+
+    private nonisolated static func cleanAddressLines(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let cleaned = raw
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    private nonisolated static func formatMapItemAddress(_ item: MKMapItem) -> String? {
+        let normalizedItemName = normalizePlaceTitle(item.name)
+        if #available(iOS 26.0, *) {
+            if let full = cleanAddressLines(item.address?.fullAddress),
+               full != item.name,
+               full != normalizedItemName {
+                return full
+            }
+        }
+        let pm = item.placemark
+        let parts = [
+            pm.country,
+            pm.administrativeArea,
+            pm.locality,
+            pm.subLocality,
+            pm.thoroughfare,
+            pm.subThoroughfare,
+        ]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .reduce(into: [String]()) { acc, part in
+                if !part.isEmpty && !acc.contains(part) { acc.append(part) }
+            }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    private func cancelActiveGeocode() {
+        geocoder.cancelGeocode()
+        activeReverseGeocodeCleanup?()
+        activeReverseGeocodeCleanup = nil
+        geocodeTask?.cancel()
+        geocodeTask = nil
+        geocodeGeneration += 1
+        isResolvingAddress = false
     }
 
     public func selectLocationFromMap(_ mapCoord: CLLocationCoordinate2D, name: String? = nil, address: String? = nil) {
@@ -1537,13 +1706,26 @@ public final class RelocViewModel: ObservableObject {
             targetLocation = wgsLoc
         }
 
-        if let name, !name.isEmpty {
-            selectedPlaceName = name
-            selectedPlaceAddress = address ?? String(format: "%.5f, %.5f", wgsLoc.latitude, wgsLoc.longitude)
+        cancelActiveGeocode()
+
+        let explicitName = Self.normalizePlaceTitle(name)
+        let matchedFav = explicitName == nil
+            ? matchingFavorite(forLatitude: wgsLoc.latitude, longitude: wgsLoc.longitude)
+            : nil
+
+        if let resolvedName = explicitName ?? matchedFav?.name {
+            selectedPlaceName = resolvedName
+            if let cleanedAddr = Self.sanitizePersistedSubtitle(address)
+                ?? Self.sanitizePersistedSubtitle(matchedFav?.subtitle) {
+                selectedPlaceAddress = cleanedAddr
+            } else {
+                selectedPlaceAddress = L10n.tr("map.geocoding")
+                reverseGeocode(wgsLocation: wgsLoc, preserveExistingTitle: true)
+            }
         } else {
             selectedPlaceName = String(format: "%.5f, %.5f", wgsLoc.latitude, wgsLoc.longitude)
             selectedPlaceAddress = L10n.tr("map.geocoding")
-            reverseGeocode(wgsLocation: wgsLoc)
+            reverseGeocode(wgsLocation: wgsLoc, preserveExistingTitle: false)
         }
 
         if resolveAltitude {
@@ -1553,10 +1735,111 @@ public final class RelocViewModel: ObservableObject {
         }
     }
 
+    public func selectMapFeature(_ feature: MKMapFeatureAnnotation) {
+        let normalizedTitle = Self.normalizePlaceTitle(feature.title)
+        let wgs = fromMapCoordinate(feature.coordinate)
+        let target = TargetLocation(
+            latitude: wgs.latitude,
+            longitude: wgs.longitude,
+            altitude: inspectedLocation.altitude
+        )
+
+        if snapshot.isRunning {
+            pendingLocation = target
+        } else {
+            pendingLocation = nil
+            targetLocation = target
+        }
+        resolveElevation(for: target)
+
+        cancelActiveGeocode()
+        selectedPlaceName = normalizedTitle ?? String(format: "%.5f, %.5f", target.latitude, target.longitude)
+        selectedPlaceAddress = L10n.tr("map.geocoding")
+        isResolvingAddress = true
+
+        let gen = geocodeGeneration
+        geocodeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.geocodeGeneration == gen {
+                    self.activeReverseGeocodeCleanup = nil
+                    self.isResolvingAddress = false
+                }
+            }
+
+            var hasLockedTitle = (normalizedTitle != nil)
+            if let item = await self.fetchMapItem(for: feature, timeoutSeconds: 2.5, generation: gen) {
+                guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
+                if let upgraded = Self.normalizePlaceTitle(item.name) {
+                    self.selectedPlaceName = upgraded
+                    hasLockedTitle = true
+                }
+                if let addr = Self.formatMapItemAddress(item) {
+                    self.selectedPlaceAddress = addr
+                    self.syncResolvedMetadataIfNeeded(for: target)
+                    return
+                }
+            }
+
+            guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
+            await self.performReverseGeocodeSteps(
+                wgsLocation: target,
+                generation: gen,
+                preserveExistingTitle: hasLockedTitle
+            )
+        }
+    }
+
+    private func fetchMapItem(
+        for feature: MKMapFeatureAnnotation,
+        timeoutSeconds: TimeInterval,
+        generation: Int
+    ) async -> MKMapItem? {
+        let request = MKMapItemRequest(mapFeatureAnnotation: feature)
+        return await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var resumed = false
+            func finish(_ value: MKMapItem?) {
+                lock.lock()
+                let shouldResume = !resumed
+                resumed = true
+                lock.unlock()
+                if shouldResume {
+                    continuation.resume(returning: value)
+                }
+            }
+
+            self.activeReverseGeocodeCleanup = {
+                request.cancel()
+                finish(nil)
+            }
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
+                lock.lock()
+                let stillPending = !resumed
+                lock.unlock()
+                if stillPending {
+                    if self?.geocodeGeneration == generation {
+                        request.cancel()
+                        self?.activeReverseGeocodeCleanup = nil
+                    }
+                    finish(nil)
+                }
+            }
+
+            request.getMapItem { [weak self] item, _ in
+                if self?.geocodeGeneration == generation {
+                    self?.activeReverseGeocodeCleanup = nil
+                }
+                finish(item)
+            }
+        }
+    }
+
     public func clearPendingSelection() {
         pendingLocation = nil
         cancelElevationResolution()
-        reverseGeocode(wgsLocation: targetLocation)
+        restorePlaceMetadataForActiveTarget()
     }
 
     public func applyPendingLocationUpdate() {
@@ -1564,6 +1847,8 @@ public final class RelocViewModel: ObservableObject {
         let wasConfirmed = isAccessoryLocationConfirmed
         targetLocation = pending
         pendingLocation = nil
+        persistActiveTargetNameIfApplicable()
+        persistActiveTargetAddressIfApplicable()
         isAccessoryLocationConfirmed = false
         consecutiveLockLossCount = 0
         resetDeadReckoningTracker()
@@ -1686,55 +1971,200 @@ public final class RelocViewModel: ObservableObject {
         }
     }
 
-    private func reverseGeocode(wgsLocation: TargetLocation) {
-        geocoder.cancelGeocode()
-        geocodeTask?.cancel()
-        geocodeGeneration += 1
+    private func reverseGeocode(wgsLocation: TargetLocation, preserveExistingTitle: Bool = false) {
+        cancelActiveGeocode()
+        isResolvingAddress = true
         let gen = geocodeGeneration
-        let coordText = String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
 
         geocodeTask = Task { @MainActor [weak self] in
             guard let self else { return }
-
-            // 1. Try system CLGeocoder first (strict 2.0s non-blocking timeout so China GeoServices never hangs on overseas coords).
-            if let resolved = await self.reverseGeocodeWithCLGeocoder(wgsLocation: wgsLocation, timeoutSeconds: 2.0, generation: gen) {
-                guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
-                self.selectedPlaceName = resolved.title
-                self.selectedPlaceAddress = resolved.address
-                return
+            defer {
+                if self.geocodeGeneration == gen {
+                    self.activeReverseGeocodeCleanup = nil
+                    self.isResolvingAddress = false
+                }
             }
-            guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
-
-            // 2. Fallback to free keyless OpenStreetMap Nominatim (pure WGS-84, street-level detail).
-            if let resolved = await self.reverseGeocodeWithNominatim(wgsLocation: wgsLocation) {
-                guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
-                self.selectedPlaceName = resolved.title
-                self.selectedPlaceAddress = resolved.address
-                return
-            }
-            guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
-
-            // 3. Fallback to free keyless BigDataCloud reverse geocoder (CDN-backed, works reliably in China & globally).
-            if let resolved = await self.reverseGeocodeWithBigDataCloud(wgsLocation: wgsLocation) {
-                guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
-                self.selectedPlaceName = resolved.title
-                self.selectedPlaceAddress = resolved.address
-                return
-            }
-            guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
-
-            // 4. Final fallback: never leave geocoding placeholder stuck on screen.
-            self.selectedPlaceName = coordText
-            self.selectedPlaceAddress = L10n.tr("map.wgs84_coord")
+            await self.performReverseGeocodeSteps(
+                wgsLocation: wgsLocation,
+                generation: gen,
+                preserveExistingTitle: preserveExistingTitle
+            )
         }
     }
 
-    private func reverseGeocodeWithCLGeocoder(
+    private func performReverseGeocodeSteps(
+        wgsLocation: TargetLocation,
+        generation gen: Int,
+        preserveExistingTitle: Bool
+    ) async {
+        let coordText = String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
+
+        // 1. Try Apple Reverse Geocoding first (CRS-consistent with MapKit + iOS 26 MKReverseGeocodingRequest / CLGeocoder fallback).
+        if let resolved = await reverseGeocodeWithApple(wgsLocation: wgsLocation, timeoutSeconds: 2.0, generation: gen) {
+            guard !Task.isCancelled, geocodeGeneration == gen else { return }
+            if !preserveExistingTitle {
+                selectedPlaceName = resolved.title
+            }
+            selectedPlaceAddress = resolved.address
+            syncResolvedMetadataIfNeeded(for: wgsLocation)
+            return
+        }
+        guard !Task.isCancelled, geocodeGeneration == gen else { return }
+
+        // 2. Fallback to free keyless OpenStreetMap Nominatim (pure WGS-84, street-level detail, global micro-feature filter).
+        if let resolved = await reverseGeocodeWithNominatim(wgsLocation: wgsLocation) {
+            guard !Task.isCancelled, geocodeGeneration == gen else { return }
+            if !preserveExistingTitle {
+                selectedPlaceName = resolved.title
+            }
+            selectedPlaceAddress = resolved.address
+            syncResolvedMetadataIfNeeded(for: wgsLocation)
+            return
+        }
+        guard !Task.isCancelled, geocodeGeneration == gen else { return }
+
+        // 3. Fallback to free keyless BigDataCloud reverse geocoder (CDN-backed, works reliably globally).
+        if let resolved = await reverseGeocodeWithBigDataCloud(wgsLocation: wgsLocation) {
+            guard !Task.isCancelled, geocodeGeneration == gen else { return }
+            if !preserveExistingTitle {
+                selectedPlaceName = resolved.title
+            }
+            selectedPlaceAddress = resolved.address
+            syncResolvedMetadataIfNeeded(for: wgsLocation)
+            return
+        }
+        guard !Task.isCancelled, geocodeGeneration == gen else { return }
+
+        // 4. Final fallback: never leave geocoding placeholder stuck on screen.
+        if preserveExistingTitle {
+            selectedPlaceAddress = coordText
+        } else {
+            selectedPlaceName = coordText
+            selectedPlaceAddress = L10n.tr("map.wgs84_coord")
+        }
+        syncResolvedMetadataIfNeeded(for: wgsLocation)
+    }
+
+    private func reverseGeocodeWithApple(
         wgsLocation: TargetLocation,
         timeoutSeconds: TimeInterval,
         generation: Int
     ) async -> (title: String, address: String)? {
-        let clLoc = CLLocation(latitude: wgsLocation.latitude, longitude: wgsLocation.longitude)
+        let queryCoord = gcj02CorrectionEnabled
+            ? CoordinateTransform.wgs84ToGCJ02(lat: wgsLocation.latitude, lon: wgsLocation.longitude)
+            : CLLocationCoordinate2D(latitude: wgsLocation.latitude, longitude: wgsLocation.longitude)
+        let clLoc = CLLocation(latitude: queryCoord.latitude, longitude: queryCoord.longitude)
+        let preferredLocale: Locale? = L10n.currentLanguage == .system ? nil : L10n.currentLanguage.locale
+        let coordText = String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
+
+        if #available(iOS 26.0, *), let req = MKReverseGeocodingRequest(location: clLoc) {
+            req.preferredLocale = preferredLocale
+            let startTime = Date()
+            let mkResult = await reverseGeocodeWithMKRequest(
+                req,
+                coordText: coordText,
+                timeoutSeconds: timeoutSeconds,
+                generation: generation
+            )
+            if geocodeGeneration == generation {
+                activeReverseGeocodeCleanup = nil
+            }
+            if let mkResult {
+                return mkResult
+            }
+            guard !Task.isCancelled, geocodeGeneration == generation else { return nil }
+            let elapsed = Date().timeIntervalSince(startTime)
+            let remaining = max(0.8, timeoutSeconds - elapsed)
+            let clResult = await reverseGeocodeWithCLGeocoder(
+                clLocation: clLoc,
+                preferredLocale: preferredLocale,
+                coordText: coordText,
+                timeoutSeconds: remaining,
+                generation: generation
+            )
+            if geocodeGeneration == generation {
+                activeReverseGeocodeCleanup = nil
+            }
+            return clResult
+        }
+
+        let clResult = await reverseGeocodeWithCLGeocoder(
+            clLocation: clLoc,
+            preferredLocale: preferredLocale,
+            coordText: coordText,
+            timeoutSeconds: timeoutSeconds,
+            generation: generation
+        )
+        if geocodeGeneration == generation {
+            activeReverseGeocodeCleanup = nil
+        }
+        return clResult
+    }
+
+    @available(iOS 26.0, *)
+    private func reverseGeocodeWithMKRequest(
+        _ req: MKReverseGeocodingRequest,
+        coordText: String,
+        timeoutSeconds: TimeInterval,
+        generation: Int
+    ) async -> (title: String, address: String)? {
+        return await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var resumed = false
+            func finish(_ value: (String, String)?) {
+                lock.lock()
+                let shouldResume = !resumed
+                resumed = true
+                lock.unlock()
+                if shouldResume {
+                    continuation.resume(returning: value)
+                }
+            }
+
+            self.activeReverseGeocodeCleanup = {
+                req.cancel()
+                finish(nil)
+            }
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
+                lock.lock()
+                let stillPending = !resumed
+                lock.unlock()
+                if stillPending {
+                    if self?.geocodeGeneration == generation {
+                        req.cancel()
+                    }
+                    finish(nil)
+                }
+            }
+
+            req.getMapItems { items, _ in
+                guard let item = items?.first else {
+                    finish(nil)
+                    return
+                }
+                let title = Self.normalizePlaceTitle(item.name)
+                    ?? Self.normalizePlaceTitle(item.address?.shortAddress)
+                    ?? Self.normalizePlaceTitle(item.address?.fullAddress)
+                let cleanedFull = Self.cleanAddressLines(item.address?.fullAddress)
+                    ?? Self.formatMapItemAddress(item)
+                guard let finalTitle = title ?? cleanedFull else {
+                    finish(nil)
+                    return
+                }
+                let finalAddress = cleanedFull ?? coordText
+                finish((finalTitle, finalAddress))
+            }
+        }
+    }
+
+    private func reverseGeocodeWithCLGeocoder(
+        clLocation: CLLocation,
+        preferredLocale: Locale?,
+        coordText: String,
+        timeoutSeconds: TimeInterval,
+        generation: Int
+    ) async -> (title: String, address: String)? {
         let geocoder = self.geocoder
         return await withCheckedContinuation { continuation in
             let lock = NSLock()
@@ -1749,6 +2179,11 @@ public final class RelocViewModel: ObservableObject {
                 }
             }
 
+            self.activeReverseGeocodeCleanup = {
+                geocoder.cancelGeocode()
+                finish(nil)
+            }
+
             DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
                 lock.lock()
                 let stillPending = !resumed
@@ -1761,22 +2196,24 @@ public final class RelocViewModel: ObservableObject {
                 }
             }
 
-            let preferredLocale: Locale? = L10n.currentLanguage == .system ? nil : L10n.currentLanguage.locale
-            geocoder.reverseGeocodeLocation(clLoc, preferredLocale: preferredLocale) { placemarks, _ in
+            geocoder.reverseGeocodeLocation(clLocation, preferredLocale: preferredLocale) { placemarks, _ in
                 guard let pm = placemarks?.first else {
                     finish(nil)
                     return
                 }
-                let title = pm.name ?? pm.locality ?? pm.administrativeArea
-                    ?? String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
+                let title = Self.normalizePlaceTitle(pm.areasOfInterest?.first)
+                    ?? Self.normalizePlaceTitle(pm.name)
+                    ?? pm.thoroughfare
+                    ?? pm.subLocality
+                    ?? pm.locality
+                    ?? pm.administrativeArea
+                    ?? coordText
                 let parts = [pm.country, pm.administrativeArea, pm.locality, pm.subLocality, pm.thoroughfare, pm.subThoroughfare]
-                    .compactMap { $0 }
+                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .reduce(into: [String]()) { acc, item in
-                        if !acc.contains(item) { acc.append(item) }
+                        if !item.isEmpty && !acc.contains(item) { acc.append(item) }
                     }
-                let addr = parts.isEmpty
-                    ? String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
-                    : parts.joined(separator: " ")
+                let addr = parts.isEmpty ? coordText : parts.joined(separator: " ")
                 finish((title, addr))
             }
         }
@@ -1784,12 +2221,37 @@ public final class RelocViewModel: ObservableObject {
 
     private static func cleanGeocodeComponent(_ raw: String?) -> String? {
         guard let raw else { return nil }
-        // OSM Nominatim occasionally returns semicolon-delimited multi-script variants (e.g. "美国;美國").
-        let primary = raw
-            .split(separator: ";")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first(where: { !$0.isEmpty })
-        return primary
+        // OSM Nominatim occasionally returns semicolon-delimited multi-script variants (e.g. "美国;美國")
+        // or embedded newlines.
+        for variant in raw.split(separator: ";") {
+            if let normalized = normalizePlaceTitle(String(variant)) {
+                return normalized
+            }
+        }
+        return nil
+    }
+
+    private static func isNominatimMicroFeature(category: String, type: String) -> Bool {
+        if category == "tourism",
+           ["artwork", "information", "viewpoint", "picnic_site"].contains(type) {
+            return true
+        }
+        if category == "amenity",
+           [
+               "bench", "waste_basket", "vending_machine", "smoking_area", "toilets",
+               "drinking_water", "bicycle_parking", "post_box", "recycling", "telephone",
+               "shelter", "clock", "fountain", "atm", "parking_entrance", "parking_space",
+           ].contains(type) {
+            return true
+        }
+        if category == "highway",
+           [
+               "elevator", "steps", "crossing", "street_lamp", "traffic_signals",
+               "bus_stop", "platform", "milestone", "give_way", "stop",
+           ].contains(type) {
+            return true
+        }
+        return ["man_made", "barrier", "advertising", "power"].contains(category)
     }
 
     private func reverseGeocodeWithNominatim(
@@ -1808,37 +2270,87 @@ public final class RelocViewModel: ObservableObject {
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  json["error"] == nil else {
                 return nil
             }
             let addrDict = json["address"] as? [String: Any] ?? [:]
-            let name = Self.cleanGeocodeComponent(json["name"] as? String)
-                ?? Self.cleanGeocodeComponent(addrDict["road"] as? String)
-                ?? Self.cleanGeocodeComponent(addrDict["neighbourhood"] as? String)
-                ?? Self.cleanGeocodeComponent(addrDict["suburb"] as? String)
-                ?? Self.cleanGeocodeComponent(addrDict["city"] as? String)
-                ?? Self.cleanGeocodeComponent(addrDict["town"] as? String)
-                ?? Self.cleanGeocodeComponent(addrDict["county"] as? String)
-                ?? Self.cleanGeocodeComponent(addrDict["state"] as? String)
+            let category = (json["category"] as? String)?.lowercased() ?? ""
+            let type = (json["type"] as? String)?.lowercased() ?? ""
+            let isMicroFeature = Self.isNominatimMicroFeature(category: category, type: type)
+            let rawTopName = Self.cleanGeocodeComponent(json["name"] as? String)
 
-            let rawDisplay = (json["display_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let displayName = rawDisplay.map { text in
-                text.split(separator: ",")
-                    .compactMap { Self.cleanGeocodeComponent(String($0)) }
-                    .joined(separator: ", ")
+            let titleCandidateKeys = [
+                "building", "railway", "aeroway", "amenity", "shop", "tourism", "leisure",
+                "road", "pedestrian", "neighbourhood", "suburb", "city_district",
+                "city", "town", "municipality", "county", "state", "province", "region",
+            ]
+            let addressFallbackTitle: String? = {
+                for key in titleCandidateKeys {
+                    if isMicroFeature && key == category {
+                        continue
+                    }
+                    guard let candidate = Self.cleanGeocodeComponent(addrDict[key] as? String) else {
+                        continue
+                    }
+                    if isMicroFeature,
+                       let microName = rawTopName,
+                       candidate.caseInsensitiveCompare(microName) == .orderedSame {
+                        continue
+                    }
+                    return candidate
+                }
+                return nil
+            }()
+            let name = isMicroFeature ? addressFallbackTitle : (rawTopName ?? addressFallbackTitle)
+
+            let rawDisplaySegments = (json["display_name"] as? String)?
+                .split(separator: ",")
+                .compactMap { Self.cleanGeocodeComponent(String($0)) } ?? []
+            let filteredDisplaySegments: [String]
+            if isMicroFeature,
+               let first = rawDisplaySegments.first,
+               rawDisplaySegments.count > 1,
+               (rawTopName.map { first.caseInsensitiveCompare($0) == .orderedSame } ?? false)
+                || (Self.cleanGeocodeComponent(addrDict[category] as? String).map { first.caseInsensitiveCompare($0) == .orderedSame } ?? false)
+                || (Self.cleanGeocodeComponent(addrDict[type] as? String).map { first.caseInsensitiveCompare($0) == .orderedSame } ?? false) {
+                filteredDisplaySegments = Array(rawDisplaySegments.dropFirst())
+            } else {
+                filteredDisplaySegments = rawDisplaySegments
             }
-            let parts = [
-                addrDict["country"] as? String,
-                addrDict["state"] as? String,
-                (addrDict["city"] as? String) ?? (addrDict["town"] as? String) ?? (addrDict["county"] as? String),
-                (addrDict["suburb"] as? String) ?? (addrDict["neighbourhood"] as? String),
-                addrDict["road"] as? String,
-                addrDict["house_number"] as? String,
-            ].compactMap { Self.cleanGeocodeComponent($0) }.reduce(into: [String]()) { acc, item in
-                if !acc.contains(item) { acc.append(item) }
+            let displayName = filteredDisplaySegments.isEmpty ? nil : filteredDisplaySegments.joined(separator: ", ")
+
+            let countryPart = addrDict["country"] as? String
+            let statePart = (addrDict["state"] as? String)
+                ?? (addrDict["province"] as? String)
+                ?? (addrDict["region"] as? String)
+            let cityPart = (addrDict["city"] as? String)
+                ?? (addrDict["town"] as? String)
+                ?? (addrDict["municipality"] as? String)
+                ?? (addrDict["county"] as? String)
+            let districtPart = (addrDict["city_district"] as? String)
+                ?? (addrDict["suburb"] as? String)
+                ?? (addrDict["borough"] as? String)
+                ?? (addrDict["quarter"] as? String)
+                ?? (addrDict["neighbourhood"] as? String)
+            let roadPart = (addrDict["road"] as? String)
+                ?? (addrDict["pedestrian"] as? String)
+            let houseNumberPart = addrDict["house_number"] as? String
+            let rawParts: [String?] = [countryPart, statePart, cityPart, districtPart, roadPart, houseNumberPart]
+            var parts: [String] = []
+            for rawPart in rawParts {
+                if let cleaned = Self.cleanGeocodeComponent(rawPart), !parts.contains(cleaned) {
+                    parts.append(cleaned)
+                }
             }
 
-            let resolvedTitle = name ?? displayName ?? String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
+            guard name != nil || !parts.isEmpty || displayName != nil else {
+                return nil
+            }
+
+            let resolvedTitle = name
+                ?? filteredDisplaySegments.first
+                ?? String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
             let resolvedAddress = !parts.isEmpty
                 ? parts.joined(separator: " ")
                 : (displayName ?? String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude))
@@ -1872,18 +2384,57 @@ public final class RelocViewModel: ObservableObject {
             let locality = json["locality"] as? String
 
             let parts = [country, subdivision, city, locality]
-                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .compactMap { Self.normalizePlaceTitle($0) }
                 .reduce(into: [String]()) { acc, item in
                     if !item.isEmpty && !acc.contains(item) { acc.append(item) }
                 }
             guard !parts.isEmpty else { return nil }
-            let title = locality.flatMap { $0.isEmpty ? nil : $0 }
-                ?? city.flatMap { $0.isEmpty ? nil : $0 }
-                ?? subdivision.flatMap { $0.isEmpty ? nil : $0 }
+            let title = Self.normalizePlaceTitle(locality)
+                ?? Self.normalizePlaceTitle(city)
+                ?? Self.normalizePlaceTitle(subdivision)
                 ?? parts.last!
             return (title, parts.joined(separator: " "))
         } catch {
             return nil
+        }
+    }
+
+    private func syncResolvedMetadataIfNeeded(for wgs: TargetLocation) {
+        let coordText = String(format: "%.5f, %.5f", wgs.latitude, wgs.longitude)
+        let sanitizedSubtitle = Self.sanitizePersistedSubtitle(selectedPlaceAddress)
+        let normalizedTitle = Self.normalizePlaceTitle(selectedPlaceName)
+
+        if let idx = recents.firstIndex(where: {
+            abs($0.latitude - wgs.latitude) < 1e-5 && abs($0.longitude - wgs.longitude) < 1e-5
+        }) {
+            var updated = recents[idx]
+            var changed = false
+            let matchedFav = matchingFavorite(forLatitude: wgs.latitude, longitude: wgs.longitude)
+            let nameWasRawCoord = updated.name == coordText || updated.name.isEmpty
+            if let matchedFav {
+                if updated.name != matchedFav.name {
+                    updated.name = matchedFav.name
+                    changed = true
+                }
+            } else if nameWasRawCoord, let normalizedTitle, normalizedTitle != updated.name {
+                updated.name = normalizedTitle
+                changed = true
+            }
+            if updated.subtitle == nil, let sanitizedSubtitle {
+                updated.subtitle = sanitizedSubtitle
+                changed = true
+            }
+            if changed {
+                recents[idx] = updated
+                store.saveRecents(recents)
+            }
+        }
+
+        if snapshot.isRunning,
+           !isRouteSessionActive,
+           abs(targetLocation.latitude - wgs.latitude) < 1e-5,
+           abs(targetLocation.longitude - wgs.longitude) < 1e-5 {
+            persistRecoveryRecord()
         }
     }
 
@@ -1897,10 +2448,18 @@ public final class RelocViewModel: ObservableObject {
 
     public func resumeInterruptedSession() {
         guard let record = interruptedSession, !snapshot.isRunning else { return }
-        targetLocation = TargetLocation(latitude: record.latitude, longitude: record.longitude, altitude: record.altitude)
-        selectedPlaceName = record.placeName
+        cancelActiveGeocode()
+        let loc = TargetLocation(latitude: record.latitude, longitude: record.longitude, altitude: record.altitude)
+        let matchedFav = matchingFavorite(forLatitude: loc.latitude, longitude: loc.longitude)
+        let favSubtitle = Self.sanitizePersistedSubtitle(matchedFav?.subtitle)
+        targetLocation = loc
         pendingLocation = nil
+        selectedPlaceName = matchedFav?.name ?? Self.normalizePlaceTitle(record.placeName) ?? record.placeName
+        selectedPlaceAddress = favSubtitle ?? L10n.tr("map.geocoding")
         start(mode: .send)
+        if favSubtitle == nil {
+            reverseGeocode(wgsLocation: targetLocation, preserveExistingTitle: true)
+        }
     }
 
     public func dismissInterruptedSession() {
@@ -1952,6 +2511,7 @@ public final class RelocViewModel: ObservableObject {
         ) else { return }
 
         let startLoc = driver.currentTargetLocation()
+        cancelActiveGeocode()
         targetLocation = startLoc
         pendingLocation = nil
         if !freehandBasePoints.isEmpty {
@@ -1980,6 +2540,8 @@ public final class RelocViewModel: ObservableObject {
         if let pending = pendingLocation {
             targetLocation = pending
             pendingLocation = nil
+            persistActiveTargetNameIfApplicable()
+            persistActiveTargetAddressIfApplicable()
         }
         let driver = JoystickDriver(
             initialLocation: targetLocation,
@@ -2047,6 +2609,8 @@ public final class RelocViewModel: ObservableObject {
             if let pending = pendingLocation {
                 targetLocation = pending
                 pendingLocation = nil
+                persistActiveTargetNameIfApplicable()
+                persistActiveTargetAddressIfApplicable()
             }
             recordRecent(name: selectedPlaceName, subtitle: selectedPlaceAddress, location: targetLocation)
             persistRecoveryRecord()
@@ -2108,6 +2672,7 @@ public final class RelocViewModel: ObservableObject {
                     }
 
                     if !snap.isRunning {
+                        let wasRouteSession = self.isRouteSessionActive
                         self.session = nil
                         self.pendingBackgroundSnapshot = nil
                         self.pendingBackgroundTrajectoryProgress = nil
@@ -2135,6 +2700,9 @@ public final class RelocViewModel: ObservableObject {
                         if self.isLocationRefreshGuideActive {
                             self.isLocationRefreshGuideActive = false
                             LocationRefreshPresenter.shared.finishLocationRefresh(succeeded: false, message: L10n.tr("pip.finish.stopped.message"))
+                        }
+                        if wasRouteSession {
+                            self.restorePlaceMetadataForActiveTarget()
                         }
                     }
                 }
@@ -2207,6 +2775,7 @@ public final class RelocViewModel: ObservableObject {
     }
 
     public func stopAndRestore() {
+        let wasRouteSession = isRouteSessionActive
         cancelTriggerTasks()
         let activeSession = session
         session = nil
@@ -2234,6 +2803,9 @@ public final class RelocViewModel: ObservableObject {
         }
         store.saveInterruptedSession(nil)
         interruptedSession = nil
+        if wasRouteSession {
+            restorePlaceMetadataForActiveTarget()
+        }
         beginRealLocationRecovery()
     }
 
@@ -2342,6 +2914,10 @@ public final class RelocViewModel: ObservableObject {
     }
 
     public func launchOneTapRestoreRefresh(skipAutoSettingsJump: Bool = false) {
+        if !skipAutoSettingsJump && !canOpenShortcutsApp {
+            presentLocationShortcutSetupSheet(missingTriggered: true, forRestore: true)
+            return
+        }
         restoreTask?.cancel()
         restoreTask = nil
         refreshCountdownTask?.cancel()
@@ -2807,6 +3383,10 @@ public final class RelocViewModel: ObservableObject {
     /// for a guaranteed 100% cache flush when `locationd` clings to a stale internal GNSS/Wi-Fi fix.
     public func launchOneTapLocationRefresh(skipAutoSettingsJump: Bool = false) {
         guard snapshot.isRunning else { return }
+        if !skipAutoSettingsJump && !canOpenShortcutsApp {
+            presentLocationShortcutSetupSheet(missingTriggered: true, forRestore: false)
+            return
+        }
         // Cancel background pulse/watchdog tasks immediately so they never stop CLLocationManager
         // and falsely trigger a 0xFFFC countdown before the user touches Location Services.
         cancelTriggerTasks()
@@ -2963,29 +3543,103 @@ public final class RelocViewModel: ObservableObject {
         }
     }
 
+    public var effectiveLocationShortcutName: String {
+        LocationServicesShortcutBridge.sanitizedShortcutName(locationServicesShortcutName)
+    }
+
+    public var canOpenShortcutsApp: Bool {
+        UIApplication.shared.canOpenURL(LocationServicesShortcutBridge.shortcutsAppProbeURL)
+    }
+
+    public func locationServicesShortcutBridgeURL() -> URL? {
+        LocationServicesShortcutBridge.runShortcutBridgeURL(
+            shortcutName: effectiveLocationShortcutName,
+            includeMissingCallback: true
+        )
+    }
+
+    public func recordShortcutBridgeLaunch() {
+        lastShortcutBridgeLaunchUptime = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Prevents infinite shortcut recursion if the user named their main Reloc shortcut
+    /// identically to the Location Services helper shortcut.
+    public func consumeShortcutBridgeRecursionGuard() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        if lastShortcutBridgeLaunchUptime > 0 && (now - lastShortcutBridgeLaunchUptime) < 3.0 {
+            lastShortcutBridgeLaunchUptime = 0
+            return false
+        }
+        lastShortcutBridgeLaunchUptime = now
+        return true
+    }
+
+    public func presentLocationShortcutSetupSheet(missingTriggered: Bool = false, forRestore: Bool = false) {
+        if missingTriggered {
+            UIPasteboard.general.string = LocationServicesShortcutBridge.systemPrefsURLString
+        }
+        pendingManualFallbackIsRestore = forRestore
+        locationShortcutMissingTriggered = missingTriggered
+        showLocationShortcutSetupSheet = true
+    }
+
+    private func cancelActiveRefreshGuidePreservingBanner() {
+        let wasInjectionGuide = isLocationRefreshGuideActive
+        let wasRestoreGuide = isRestoreRefreshGuideActive
+        if wasInjectionGuide || wasRestoreGuide || LocationRefreshPresenter.shared.isActive {
+            LocationRefreshPresenter.shared.teardown()
+            handleRefreshGuideClosed()
+            if wasInjectionGuide && snapshot.isRunning && !isAccessoryLocationConfirmed {
+                needsLocationServiceRefresh = true
+            }
+            if wasRestoreGuide && !snapshot.isRunning {
+                needsRestoreLocationRefresh = true
+            }
+        }
+    }
+
+    public func handleMissingLocationShortcutCallback() {
+        let wasRestore = isRestoreRefreshGuideActive && !snapshot.isRunning
+        cancelActiveRefreshGuidePreservingBanner()
+        presentLocationShortcutSetupSheet(missingTriggered: true, forRestore: wasRestore)
+    }
+
+    public func startManualFallbackLocationRefresh() {
+        showLocationShortcutSetupSheet = false
+        locationShortcutMissingTriggered = false
+        let useRestore = pendingManualFallbackIsRestore || !snapshot.isRunning
+        if !useRestore && snapshot.isRunning {
+            launchOneTapLocationRefresh(skipAutoSettingsJump: true)
+        } else {
+            launchOneTapRestoreRefresh(skipAutoSettingsJump: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            self?.openAppSettings()
+        }
+    }
+
     public func openLocationServicesSettings() {
-        let candidates = [
-            "App-Prefs:root=Privacy&path=LOCATION",
-            "prefs:root=Privacy&path=LOCATION",
-            UIApplication.openSettingsURLString,
-        ]
-        openFirstSupportedURL(candidates)
+        let isRestore = isRestoreRefreshGuideActive && !snapshot.isRunning
+        guard canOpenShortcutsApp, let bridgeURL = locationServicesShortcutBridgeURL() else {
+            cancelActiveRefreshGuidePreservingBanner()
+            presentLocationShortcutSetupSheet(missingTriggered: true, forRestore: isRestore)
+            return
+        }
+        recordShortcutBridgeLaunch()
+        UIApplication.shared.open(bridgeURL, options: [:]) { [weak self] success in
+            if !success {
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.cancelActiveRefreshGuidePreservingBanner()
+                    self.presentLocationShortcutSetupSheet(missingTriggered: true, forRestore: isRestore)
+                }
+            }
+        }
     }
 
     public func openAppSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) {
             UIApplication.shared.open(url)
-        }
-    }
-
-    private func openFirstSupportedURL(_ strings: [String], index: Int = 0) {
-        guard index < strings.count, let url = URL(string: strings[index]) else { return }
-        UIApplication.shared.open(url, options: [:]) { [weak self] success in
-            if !success {
-                Task { @MainActor in
-                    self?.openFirstSupportedURL(strings, index: index + 1)
-                }
-            }
         }
     }
 
@@ -3009,8 +3663,8 @@ public final class RelocViewModel: ObservableObject {
         } else {
             favorites.insert(
                 FavoriteLocation(
-                    name: selectedPlaceName,
-                    subtitle: selectedPlaceAddress,
+                    name: Self.normalizePlaceTitle(selectedPlaceName) ?? selectedPlaceName,
+                    subtitle: Self.sanitizePersistedSubtitle(selectedPlaceAddress),
                     latitude: loc.latitude,
                     longitude: loc.longitude,
                     altitude: loc.altitude
@@ -3022,43 +3676,111 @@ public final class RelocViewModel: ObservableObject {
         RelocAppShortcuts.updateAppShortcutParameters()
     }
 
+    private func syncStateWithFavorite(_ fav: FavoriteLocation, previousCoordinate: (lat: Double, lon: Double)? = nil) {
+        let loc = inspectedLocation
+        let matchesNew = abs(fav.latitude - loc.latitude) < 1e-4 && abs(fav.longitude - loc.longitude) < 1e-4
+        let matchesOld = previousCoordinate.map {
+            abs($0.lat - loc.latitude) < 1e-4 && abs($0.lon - loc.longitude) < 1e-4
+        } ?? false
+
+        if matchesNew || matchesOld {
+            let updatedLoc = TargetLocation(latitude: fav.latitude, longitude: fav.longitude, altitude: fav.altitude)
+            if pendingLocation != nil {
+                pendingLocation = updatedLoc
+            } else if !snapshot.isRunning {
+                targetLocation = updatedLoc
+            }
+
+            let activeLoc = inspectedLocation
+            cancelActiveGeocode()
+            selectedPlaceName = fav.name
+            if let sub = Self.sanitizePersistedSubtitle(fav.subtitle) {
+                selectedPlaceAddress = sub
+            } else {
+                selectedPlaceAddress = L10n.tr("map.geocoding")
+                reverseGeocode(wgsLocation: activeLoc, preserveExistingTitle: true)
+            }
+            if snapshot.isRunning && !isRouteSessionActive && pendingLocation == nil {
+                persistRecoveryRecord()
+            }
+        }
+
+        var recentsChanged = false
+        for idx in recents.indices {
+            if abs(recents[idx].latitude - fav.latitude) < 1e-4 && abs(recents[idx].longitude - fav.longitude) < 1e-4 {
+                if recents[idx].name != fav.name {
+                    recents[idx].name = fav.name
+                    recentsChanged = true
+                }
+                if let sub = Self.sanitizePersistedSubtitle(fav.subtitle), recents[idx].subtitle != sub {
+                    recents[idx].subtitle = sub
+                    recentsChanged = true
+                }
+            }
+        }
+        if recentsChanged {
+            store.saveRecents(recents)
+        }
+    }
+
+    private func syncRecentsWithFavorites() {
+        var changed = false
+        for idx in recents.indices {
+            if let fav = matchingFavorite(forLatitude: recents[idx].latitude, longitude: recents[idx].longitude) {
+                if recents[idx].name != fav.name {
+                    recents[idx].name = fav.name
+                    changed = true
+                }
+                if let sub = Self.sanitizePersistedSubtitle(fav.subtitle), recents[idx].subtitle != sub {
+                    recents[idx].subtitle = sub
+                    changed = true
+                }
+            }
+        }
+        if changed {
+            store.saveRecents(recents)
+        }
+    }
+
     public func toggleFavorite(forRecent recent: RecentLocation) {
+        var addedFavorite: FavoriteLocation?
         if let idx = favorites.firstIndex(where: { abs($0.latitude - recent.latitude) < 1e-4 && abs($0.longitude - recent.longitude) < 1e-4 }) {
             favorites.remove(at: idx)
         } else {
-            favorites.insert(
-                FavoriteLocation(
-                    name: recent.name,
-                    subtitle: recent.subtitle,
-                    latitude: recent.latitude,
-                    longitude: recent.longitude,
-                    altitude: recent.altitude
-                ),
-                at: 0
+            let fav = FavoriteLocation(
+                name: recent.name,
+                subtitle: Self.sanitizePersistedSubtitle(recent.subtitle),
+                latitude: recent.latitude,
+                longitude: recent.longitude,
+                altitude: recent.altitude
             )
+            favorites.insert(fav, at: 0)
+            addedFavorite = fav
         }
         store.saveFavorites(favorites)
         RelocAppShortcuts.updateAppShortcutParameters()
+        if let addedFavorite {
+            syncStateWithFavorite(addedFavorite)
+        }
     }
 
     public func saveCurrentAsFavorite(name: String, group: String? = nil, note: String? = nil) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let loc = inspectedLocation
-        favorites.insert(
-            FavoriteLocation(
-                name: trimmed,
-                subtitle: selectedPlaceAddress,
-                group: group,
-                note: note,
-                latitude: loc.latitude,
-                longitude: loc.longitude,
-                altitude: loc.altitude
-            ),
-            at: 0
+        let fav = FavoriteLocation(
+            name: trimmed,
+            subtitle: Self.sanitizePersistedSubtitle(selectedPlaceAddress),
+            group: group,
+            note: note,
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            altitude: loc.altitude
         )
+        favorites.insert(fav, at: 0)
         store.saveFavorites(favorites)
         RelocAppShortcuts.updateAppShortcutParameters()
+        syncStateWithFavorite(fav)
     }
 
     public func updateFavorite(
@@ -3077,29 +3799,73 @@ public final class RelocViewModel: ObservableObject {
               (-90.0...90.0).contains(latitude),
               (-180.0...180.0).contains(longitude),
               let idx = favorites.firstIndex(where: { $0.id == id }) else { return }
-        let cleanSubtitle = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let oldCoord = (lat: favorites[idx].latitude, lon: favorites[idx].longitude)
+        let cleanSubtitle = Self.sanitizePersistedSubtitle(subtitle)
         let cleanGroup = group?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
-        favorites[idx] = FavoriteLocation(
+        let updated = FavoriteLocation(
             id: id,
             name: trimmed,
-            subtitle: (cleanSubtitle?.isEmpty == false) ? cleanSubtitle : nil,
+            subtitle: cleanSubtitle,
             group: (cleanGroup?.isEmpty == false) ? cleanGroup : nil,
             note: (cleanNote?.isEmpty == false) ? cleanNote : nil,
             latitude: latitude,
             longitude: longitude,
             altitude: min(50_000.0, max(-500.0, altitude))
         )
+        favorites[idx] = updated
         store.saveFavorites(favorites)
         RelocAppShortcuts.updateAppShortcutParameters()
+        syncStateWithFavorite(updated, previousCoordinate: oldCoord)
     }
 
     public func renameFavorite(id: UUID, newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let idx = favorites.firstIndex(where: { $0.id == id }) else { return }
         favorites[idx].name = trimmed
+        let updated = favorites[idx]
         store.saveFavorites(favorites)
         RelocAppShortcuts.updateAppShortcutParameters()
+        syncStateWithFavorite(updated)
+    }
+
+    public func moveFavorites(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard !source.isEmpty, favorites.count >= 2 else { return }
+        var updated = favorites
+        updated.move(fromOffsets: source, toOffset: destination)
+        guard updated != favorites else { return }
+        favorites = updated
+        store.saveFavorites(favorites)
+        RelocAppShortcuts.updateAppShortcutParameters()
+    }
+
+    /// Reorders a visible subset of favorites (e.g., an active group filter) by writing the new relative
+    /// order back into those items' original index slots in `favorites`, leaving other groups untouched.
+    public func moveFavorites(withinSubset subsetIDs: [UUID], fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard !source.isEmpty else { return }
+        let idSet = Set(subsetIDs)
+        let targetSlots = favorites.indices.filter { idSet.contains(favorites[$0].id) }
+        guard targetSlots.count == subsetIDs.count, targetSlots.count >= 2 else { return }
+        var reorderedSubset = targetSlots.map { favorites[$0] }
+        reorderedSubset.move(fromOffsets: source, toOffset: destination)
+        var updated = favorites
+        for (slotIdx, item) in zip(targetSlots, reorderedSubset) {
+            updated[slotIdx] = item
+        }
+        guard updated != favorites else { return }
+        favorites = updated
+        store.saveFavorites(favorites)
+        RelocAppShortcuts.updateAppShortcutParameters()
+    }
+
+    public func moveFavoriteToTop(id: UUID, withinSubset subsetIDs: [UUID]? = nil) {
+        if let subsetIDs {
+            guard let subIdx = subsetIDs.firstIndex(of: id), subIdx > 0 else { return }
+            moveFavorites(withinSubset: subsetIDs, fromOffsets: IndexSet(integer: subIdx), toOffset: 0)
+        } else {
+            guard let idx = favorites.firstIndex(where: { $0.id == id }), idx > 0 else { return }
+            moveFavorites(fromOffsets: IndexSet(integer: idx), toOffset: 0)
+        }
     }
 
     public func deleteFavorite(at offsets: IndexSet) {
@@ -3118,10 +3884,16 @@ public final class RelocViewModel: ObservableObject {
         recents.removeAll {
             abs($0.latitude - location.latitude) < 1e-4 && abs($0.longitude - location.longitude) < 1e-4
         }
+        let matchedFav = matchingFavorite(forLatitude: location.latitude, longitude: location.longitude)
+        let cleanedName = matchedFav?.name
+            ?? Self.normalizePlaceTitle(name)
+            ?? String(format: "%.5f, %.5f", location.latitude, location.longitude)
+        let cleanedSubtitle = Self.sanitizePersistedSubtitle(matchedFav?.subtitle)
+            ?? Self.sanitizePersistedSubtitle(subtitle)
         recents.insert(
             RecentLocation(
-                name: name.isEmpty ? String(format: "%.5f, %.5f", location.latitude, location.longitude) : name,
-                subtitle: subtitle,
+                name: cleanedName,
+                subtitle: cleanedSubtitle,
                 latitude: location.latitude,
                 longitude: location.longitude,
                 altitude: location.altitude
@@ -3199,16 +3971,25 @@ public final class RelocViewModel: ObservableObject {
         subtitle: String? = nil,
         resolveAltitude: Bool = false
     ) async {
-        let displayName = (name?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+        let explicitName = Self.normalizePlaceTitle(name)
+        let matchedFav = explicitName == nil
+            ? matchingFavorite(forLatitude: wgsLocation.latitude, longitude: wgsLocation.longitude)
+            : nil
+        let displayName = explicitName
+            ?? matchedFav?.name
             ?? String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
-        let displaySubtitle = (subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
-            ?? String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
+        let cleanedSubtitle = Self.sanitizePersistedSubtitle(subtitle)
+            ?? Self.sanitizePersistedSubtitle(matchedFav?.subtitle)
 
         if snapshot.isRunning && !isRouteSessionActive && !isJoystickSessionActive {
+            cancelActiveGeocode()
             selectedPlaceName = displayName
-            selectedPlaceAddress = displaySubtitle
+            selectedPlaceAddress = cleanedSubtitle ?? L10n.tr("map.geocoding")
             pendingLocation = wgsLocation
             applyPendingLocationUpdate()
+            if cleanedSubtitle == nil {
+                reverseGeocode(wgsLocation: wgsLocation, preserveExistingTitle: true)
+            }
             if resolveAltitude {
                 resolveElevation(for: wgsLocation)
             }
@@ -3219,16 +4000,20 @@ public final class RelocViewModel: ObservableObject {
             await stopSessionForImmediateSwitch()
         }
 
+        cancelActiveGeocode()
         controlMode = .fixed
         pendingLocation = nil
         targetLocation = wgsLocation
         selectedPlaceName = displayName
-        selectedPlaceAddress = displaySubtitle
+        selectedPlaceAddress = cleanedSubtitle ?? L10n.tr("map.geocoding")
         if resolveAltitude {
             resolveElevation(for: wgsLocation)
         }
         pendingCameraFocus = activeMapCoordinate
         start(mode: .send)
+        if cleanedSubtitle == nil {
+            reverseGeocode(wgsLocation: wgsLocation, preserveExistingTitle: true)
+        }
     }
 
     /// Loads and starts a saved route by ID or name (used by App Intents and `reloc://route`).
@@ -3288,6 +4073,7 @@ public final class RelocViewModel: ObservableObject {
     /// - `reloc://favorite?id=...&name=...&refresh=0|1`
     /// - `reloc://stop?refresh=0|1`
     /// - `reloc://refresh`
+    /// - `reloc://shortcut-missing`
     public func handleIncomingURL(_ url: URL) {
         if url.isFileURL {
             Task { @MainActor [weak self] in
@@ -3321,6 +4107,8 @@ public final class RelocViewModel: ObservableObject {
                 } else {
                     self.launchOneTapRestoreRefresh()
                 }
+            case "shortcut-missing":
+                self.handleMissingLocationShortcutCallback()
             case "start":
                 guard let latStr = param("lat"), let lonStr = param("lon"),
                       let rawLat = Double(latStr), let rawLon = Double(lonStr),

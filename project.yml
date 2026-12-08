@@ -41,8 +41,9 @@ targets:
       path: Reloc/Info.plist
       properties:
         CFBundleDisplayName: Reloc
-        CFBundleShortVersionString: "1.0.7"
-        CFBundleVersion: "8"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        RelocBuildTimestamp: "$(RELOC_BUILD_TIMESTAMP)"
         LSRequiresIPhoneOS: true
         LSSupportsOpeningDocumentsInPlace: false
         UIFileSharingEnabled: false
@@ -67,6 +68,8 @@ targets:
           - CFBundleURLName: dev.reloc.ios
             CFBundleURLSchemes:
               - reloc
+        LSApplicationQueriesSchemes:
+          - shortcuts
         CFBundleDocumentTypes:
           - CFBundleTypeName: GPX Route
             LSHandlerRank: Alternate
@@ -91,6 +94,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.reloc.ios
+        MARKETING_VERSION: "1.1.3"
+        CURRENT_PROJECT_VERSION: "12"
+        RELOC_BUILD_TIMESTAMP: ""
         SWIFT_OBJC_BRIDGING_HEADER: Reloc/Core/ObjC/Reloc-Bridging-Header.h
         INFOPLIST_FILE: Reloc/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

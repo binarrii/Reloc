@@ -42,6 +42,7 @@
 		ED6AE5132CEA42E9EA185A91 /* ProtocolLogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AF6E059385E81D275048E16 /* ProtocolLogsView.swift */; };
 		EE3F4FFBC38C820252370340 /* FreehandDrawingOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5582B9524B307A40EC9CFA51 /* FreehandDrawingOverlay.swift */; };
 		EF280A6D2B22747C6F0E3A68 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DE1FD17CCE39595BFAA6FE0 /* Localization.swift */; };
+		EF29E98026A1DC6DEF470FE9 /* LocationShortcutSetupSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F8E847E75A1E862E8FB4824 /* LocationShortcutSetupSheet.swift */; };
 		F3C52E6FF921DB3FA5A0B039 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 29EED7363A6D049A5CE8120A /* InfoPlist.strings */; };
 		F42E982FD4227D9FFC57198E /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5633FA5614D05E2D9EBD63D5 /* Security.framework */; };
 		F44CE75AD1959D9D8EE7A989 /* RelocAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74BA4BF4D70E11992C5D7B4 /* RelocAppIntents.swift */; };
@@ -59,6 +60,7 @@
 		18C48F0F958D64964D9D70E1 /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ar; path = ar.lproj/Localizable.strings; sourceTree = "<group>"; };
 		1C1ADF34515318AD11ECF92B /* AccessoryLocationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessoryLocationSession.swift; sourceTree = "<group>"; };
 		1CDE08702EBA243E2EB18470 /* AVKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVKit.framework; path = System/Library/Frameworks/AVKit.framework; sourceTree = SDKROOT; };
+		1F8E847E75A1E862E8FB4824 /* LocationShortcutSetupSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationShortcutSetupSheet.swift; sourceTree = "<group>"; };
 		28885BD2EF5E512A810D8AED /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		2A191E0A1CB99B89E0F45C92 /* AntiSnapbackRulesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiSnapbackRulesSheet.swift; sourceTree = "<group>"; };
 		2B0E10CE91EAA37DC5056CFE /* CoreLocation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreLocation.framework; path = System/Library/Frameworks/CoreLocation.framework; sourceTree = SDKROOT; };
@@ -230,6 +232,7 @@
 				9A127E74D3DE16C5DD0FD4BF /* FavoriteEditorSheet.swift */,
 				5582B9524B307A40EC9CFA51 /* FreehandDrawingOverlay.swift */,
 				8A96B8728584B7F5E37D2ACB /* JoystickPadView.swift */,
+				1F8E847E75A1E862E8FB4824 /* LocationShortcutSetupSheet.swift */,
 				9C59C32FC1BDE74B37605057 /* MapPickerView.swift */,
 				5146100BC29EEFE1D57A3AA1 /* PlacesSheet.swift */,
 				9AF6E059385E81D275048E16 /* ProtocolLogsView.swift */,
@@ -335,6 +338,7 @@
 				EB09B8A6EE1013A84AFD60D6 /* LiveCoreLocationMonitor.swift in Sources */,
 				EF280A6D2B22747C6F0E3A68 /* Localization.swift in Sources */,
 				F7DB4FCAAAA968F4327888BB /* LocationRefreshPresenter.swift in Sources */,
+				EF29E98026A1DC6DEF470FE9 /* LocationShortcutSetupSheet.swift in Sources */,
 				4FD27B5C8B313D8C370335CD /* MapPickerView.swift in Sources */,
 				7BDDE8916EC3B3CD6FF11E2D /* NMEAGenerator.swift in Sources */,
 				1654FA90B58920AD5AF5CD47 /* NominatimSearchClient.swift in Sources */,
@@ -451,12 +455,15 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 12;
 				INFOPLIST_FILE = Reloc/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.reloc.ios;
+				RELOC_BUILD_TIMESTAMP = "";
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "Reloc/Core/ObjC/Reloc-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -469,12 +476,15 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 12;
 				INFOPLIST_FILE = Reloc/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.reloc.ios;
+				RELOC_BUILD_TIMESTAMP = "";
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "Reloc/Core/ObjC/Reloc-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";

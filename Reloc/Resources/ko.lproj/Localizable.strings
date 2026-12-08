@@ -15,6 +15,7 @@
 "common.stop" = "중지";
 "common.restore" = "복원";
 "common.enable" = "설정 열기";
+"common.done" = "완료";
 
 /* 화면 테마, 지도 소스 및 스타일 */
 "appearance.system" = "시스템 설정 따름";
@@ -67,7 +68,7 @@
 "settings.shortcuts.open_app" = "Apple 단축어 열기";
 "settings.shortcuts.copy_prefs_title" = "위치 서비스 바로가기 URL 복사";
 "settings.shortcuts.copied" = "복사됨";
-"settings.shortcuts.footer" = "단축어 앱에서 Reloc을 검색하여 동작을 추가할 수 있습니다. 직접 URL 열기를 연결하려면 prefs:root=Privacy&path=LOCATION을 사용하세요.";
+"settings.shortcuts.footer" = "iOS는 서드파티 앱이 prefs: 비공개 링크를 직접 여는 것을 차단합니다. 위에서 \"Reloc Location Services\" 보조 단축어를 한 번만 만들면 앱 내부와 홈 화면/제어 센터에서도 바로 이동할 수 있습니다. 또는 Reloc 동작의 자동 이동을 끄고 Apple 기본 'URL 열기' 동작을 이어 붙여 prefs:root=Privacy&path=LOCATION을 바로 열 수도 있습니다.";
 
 /* 지도 선택 */
 "map.search.placeholder" = "장소 검색 또는 위도, 경도 입력";
@@ -130,6 +131,15 @@
 "map.search.error.not_found" = "일치하는 장소를 찾을 수 없습니다. 다른 검색어를 입력해 보세요.";
 "map.search.error.throttled" = "검색 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
 "map.search.error.network" = "검색에 실패했습니다. 네트워크 연결을 확인해 주세요.";
+"map.search.engine.apple" = "Apple";
+"map.search.engine.osm" = "OSM";
+"map.search.osm_action" = "OpenStreetMap에서 \"%@\" 검색";
+"map.search.osm_submit_hint" = "탭하여 OpenStreetMap 검색";
+"map.precision.title" = "조준선 정밀 선택";
+"map.precision.subtitle" = "지도를 움직이거나 화살표로 미세 조정";
+"map.precision.confirm" = "이 위치 선택";
+"map.precision.add_waypoint" = "경유지 추가";
+"map.precision.step" = "간격 %dm";
 
 /* 즐겨찾기 및 경로 */
 "places.title" = "즐겨찾기 및 경로";
@@ -413,6 +423,8 @@
 "places.group.all" = "전체";
 "places.group.ungrouped" = "미분류";
 "places.action.edit" = "편집";
+"places.action.reorder" = "순서 변경";
+"places.action.move_to_top" = "맨 위로 이동";
 "places.edit.title" = "즐겨찾기 편집";
 "places.edit.section.basic" = "기본 정보 및 그룹";
 "places.edit.group.placeholder" = "그룹 태그 (선택: 직장 / 러닝 / 게임 등)";
@@ -446,3 +458,54 @@
 "intent.start_coord.title" = "지정 좌표로 위치 시작";
 "intent.start_coord.desc" = "원하는 위도·경도(WGS-84 / GCJ-02 지원)로 가상 GPS를 시작합니다.";
 "Locate at (${latitude}, ${longitude})" = "좌표 (${latitude}, ${longitude})로 위치 설정";
+
+/* 정보 및 버전 */
+"settings.section.about" = "정보";
+"settings.about.version" = "버전";
+"settings.about.build" = "빌드 번호";
+"settings.about.built" = "빌드 일시";
+"settings.about.unknown" = "알 수 없음";
+"settings.about.github" = "GitHub 저장소";
+"settings.about.footer" = "Reloc은 GNU AGPL-3.0 라이선스로 배포되는 오픈소스 소프트웨어이며, 본인 기기에서의 위치 기반 앱 개발 및 테스트 목적으로만 제공됩니다.";
+
+/* 위치 서비스 바로가기 단축어 브리지 */
+"settings.shortcuts.bridge_title" = "위치 서비스 원탭 바로가기 설정";
+"settings.shortcuts.bridge_subtitle" = "보조 단축어: %@";
+"shortcut_bridge.nav_title" = "위치 서비스 바로가기 설정";
+"shortcut_bridge.intro.title" = "한 번 설정으로 위치 서비스 바로 이동";
+"shortcut_bridge.intro.body" = "iOS 샌드박스는 서드파티 앱이 prefs: 링크를 직접 여는 것을 차단합니다(Reloc 앱 설정 페이지에서는 시스템 GPS 캐시를 초기화할 수 없습니다). Apple 단축어에 1단계 보조 단축어를 만들어 두면 앱 내부와 홈 화면·제어 센터에서도 '개인정보 보호 및 보안 > 위치 서비스'로 바로 이동합니다.";
+"shortcut_bridge.missing.title" = "보조 단축어 \"%@\"을(를) 찾을 수 없습니다";
+"shortcut_bridge.missing.body" = "위치 서비스 URL이 클립보드에 복사되었습니다. 단축어 앱에서 'URL 열기' 동작 1개만 15초 안에 만들면 다음부터 원탭으로 바로 이동합니다.";
+"shortcut_bridge.install_shortcuts" = "App Store에서 Apple 단축어 다시 설치";
+"shortcut_bridge.steps.header" = "3단계 설정 (최초 1회)";
+"shortcut_bridge.steps.footer" = "단축어 이름이 위 항목과 일치하는지 확인하세요. 이미 만들어 둔 단축어가 있다면 위 이름만 수정하면 됩니다.";
+"shortcut_bridge.step1.title" = "1단계: 위치 서비스 URL 복사";
+"shortcut_bridge.step2.title" = "2단계: 보조 단축어 이름 복사";
+"shortcut_bridge.name.label" = "단축어 이름";
+"shortcut_bridge.open_create" = "3단계: 단축어 앱에서 새로 만들기";
+"shortcut_bridge.open_create.subtitle" = "'URL 열기' 추가 → URL 붙여넣기 → 위 이름으로 저장";
+"shortcut_bridge.test_jump" = "위치 서비스 바로 이동 테스트";
+"shortcut_bridge.pro_tip.header" = "팁 (다단계 단축어 무경유 이동)";
+"shortcut_bridge.pro_tip.body" = "단축어에서 Reloc 동작을 직접 조합할 때는 '위치 서비스 자동 이동'을 끄고 바로 뒤에 Apple 기본 'URL 열기' 동작을 연결하면 Reloc이 출력한 prefs:root=Privacy&path=LOCATION으로 중간 전환 없이 바로 이동합니다.";
+"shortcut_bridge.manual_fallback.button" = "나중에 설정: PiP 시작 후 수동으로 설정 열기";
+"shortcut_bridge.manual_fallback.footer" = "iOS는 서드파티 앱이 자체 설정 페이지만 직접 열도록 허용합니다. 설정이 열리면 뒤로 가서 '개인정보 보호 및 보안 > 위치 서비스' 스위치를 직접 껐다 켜세요.";
+
+/* 무팝업 새로고침 동작 및 듀얼 모드 가이드 */
+"intent.refresh.title" = "위치 서비스 캐시 새로고침";
+"intent.refresh.desc" = "가상 GPS 실행 중에는 7초/18초 새로고침 PiP를, 중지 상태에서는 7초 복원 PiP를 자동 실행하고 Apple 기본 'URL 열기'와 무팝업 연동하도록 prefs:root=Privacy&path=LOCATION을 출력합니다.";
+"intent.refresh.short" = "위치 새로고침";
+"Refresh Location Services cache" = "위치 서비스 캐시 새로고침";
+"settings.shortcuts.refresh_summary" = "상태별 PiP 타이머 실행 및 위치 서비스 URL 출력(제어 센터/뒷면 탭 무팝업 이동)";
+"shortcut_bridge.mode.label" = "이동 방식";
+"shortcut_bridge.mode.silent" = "무팝업(추천)";
+"shortcut_bridge.mode.in_app" = "앱 내 버튼";
+"shortcut_bridge.silent.intro.title" = "제어 센터 / 뒷면 탭 / 동작 버튼: 단축어 앱 팝업 0회";
+"shortcut_bridge.silent.intro.body" = "시스템 진입점에서 실행하면 iOS가 숨겨진 배너 프로세스로 처리해 단축어 앱 0.3초 화면 전환도 없고 앱 전환기에도 카드가 남지 않아 Reloc과 설정 사이를 바로 오갈 수 있습니다.";
+"shortcut_bridge.silent.steps.header" = "3단계 무팝업 설정";
+"shortcut_bridge.silent.steps.footer" = "설정 후 Reloc에서 위치를 시작하거나 중지한 뒤 뒷면 두 번 탭 / 동작 버튼 / 제어 센터만 누르면 PiP가 뜨고 곧바로 위치 서비스로 이동합니다.";
+"shortcut_bridge.silent.step1.title" = "1단계: 단축어 앱에서 새로 만들기";
+"shortcut_bridge.silent.step1.subtitle" = "예: \"위치 서비스 새로고침\"";
+"shortcut_bridge.silent.step2.title" = "2단계: 동작 2개 추가";
+"shortcut_bridge.silent.step2.subtitle" = "① Reloc의 '위치 서비스 캐시 새로고침' 추가(자동 이동 기본 꺼짐); ② 바로 뒤에 Apple 기본 'URL 열기' 추가(출력된 prefs: 링크가 자동 연결됩니다).";
+"shortcut_bridge.silent.step3.title" = "3단계: 시스템 트리거에 연결";
+"shortcut_bridge.silent.step3.subtitle" = "iOS 18+ 제어 센터에 '단축어 실행' 제어기를 추가하거나 설정 → 손쉬운 사용 → 터치 → 뒷면 탭 / 동작 버튼에 연결하세요.";

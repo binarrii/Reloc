@@ -15,6 +15,7 @@
 "common.stop" = "停止";
 "common.restore" = "恢复";
 "common.enable" = "去开启";
+"common.done" = "完成";
 
 /* Appearance, Map Sources & Styles */
 "appearance.system" = "跟随系统";
@@ -67,7 +68,7 @@
 "settings.shortcuts.open_app" = "打开 Apple「快捷指令」";
 "settings.shortcuts.copy_prefs_title" = "复制系统定位页直达链接";
 "settings.shortcuts.copied" = "已复制";
-"settings.shortcuts.footer" = "在「快捷指令」App 搜索 Reloc 即可添加以上两个指令；若需在快捷指令里自行拼接跳转，可在「开始虚拟定位」后接「打开 URL」并传入 prefs:root=Privacy&path=LOCATION。";
+"settings.shortcuts.footer" = "由于 iOS 禁止第三方 App 直接打开 prefs: 私有链接，建议在上方配置一次「Reloc Location Services」辅助快捷指令以解锁 App 内及桌面/控制中心的一键直达；若自建多步快捷指令，也可关闭动作里的「自动跳转」并在其后接系统「打开 URL」动作接收输出的 prefs:root=Privacy&path=LOCATION。";
 
 /* Map Picker */
 "map.search.placeholder" = "搜索地点或输入 纬度, 经度";
@@ -130,6 +131,15 @@
 "map.search.error.not_found" = "未找到匹配地点，可尝试换个关键词";
 "map.search.error.throttled" = "搜索过于频繁，请稍后再试";
 "map.search.error.network" = "搜索失败，请检查网络连接";
+"map.search.engine.apple" = "Apple";
+"map.search.engine.osm" = "OSM";
+"map.search.osm_action" = "在 OpenStreetMap 中搜索“%@”";
+"map.search.osm_submit_hint" = "点击直接查询 OpenStreetMap";
+"map.precision.title" = "准星精确选点";
+"map.precision.subtitle" = "拖动地图或点方向键微调中心点";
+"map.precision.confirm" = "选定此处";
+"map.precision.add_waypoint" = "添加途经点";
+"map.precision.step" = "步进 %dm";
 
 /* Places Sheet */
 "places.title" = "收藏与路线";
@@ -413,6 +423,8 @@
 "places.group.all" = "全部";
 "places.group.ungrouped" = "未分组";
 "places.action.edit" = "编辑";
+"places.action.reorder" = "排序";
+"places.action.move_to_top" = "移至顶部";
 "places.edit.title" = "编辑收藏地点";
 "places.edit.section.basic" = "基本信息与分组";
 "places.edit.group.placeholder" = "分组标签（可选，如 打卡 / 跑步 / 游戏）";
@@ -446,3 +458,54 @@
 "intent.start_coord.title" = "指定坐标定位";
 "intent.start_coord.desc" = "按自定义经纬度（支持 WGS-84 与 GCJ-02）启动虚拟外设定位，适合自动化与 NFC 联动。";
 "Locate at (${latitude}, ${longitude})" = "定位到坐标 (${latitude}, ${longitude})";
+
+/* 关于与版本信息 */
+"settings.section.about" = "关于";
+"settings.about.version" = "版本号";
+"settings.about.build" = "构建号";
+"settings.about.built" = "构建时间";
+"settings.about.unknown" = "未知";
+"settings.about.github" = "GitHub 开源仓库";
+"settings.about.footer" = "Reloc 基于 GNU AGPL-3.0 协议开源发布，仅供本机定位相关的应用开发与测试调试使用。";
+
+/* 定位服务快捷指令直达桥接 */
+"settings.shortcuts.bridge_title" = "「定位服务」一键直达配置";
+"settings.shortcuts.bridge_subtitle" = "当前辅助指令：%@";
+"shortcut_bridge.nav_title" = "「定位服务」直达配置";
+"shortcut_bridge.intro.title" = "一次性配置，永久直达「定位服务」";
+"shortcut_bridge.intro.body" = "iOS 沙盒拦截了第三方 App 直接打开 prefs: 私有链接（回退打开的 Reloc 权限页无法清除系统定位缓存）。在系统「快捷指令」中建一条 1 步辅助指令，即可让 App 内一键刷新与桌面/控制中心快捷指令稳定直达「隐私与安全性 > 定位服务」。";
+"shortcut_bridge.missing.title" = "尚未创建辅助快捷指令「%@」";
+"shortcut_bridge.missing.body" = "已自动复制定位页直达链接。只需在「快捷指令」App 中用 15 秒创建一条包含「打开 URL」的指令，之后每次一键刷新均可直接打开「隐私与安全性 > 定位服务」。";
+"shortcut_bridge.install_shortcuts" = "前往 App Store 重新安装 Apple「快捷指令」";
+"shortcut_bridge.steps.header" = "3 步完成配置（仅需一次）";
+"shortcut_bridge.steps.footer" = "创建完成后请确保快捷指令名称与上方一致（区分空格）；若你已有同类指令，直接把上方名称改成你现有的名称即可。";
+"shortcut_bridge.step1.title" = "第 1 步：复制系统定位服务链接";
+"shortcut_bridge.step2.title" = "第 2 步：复制辅助快捷指令名称";
+"shortcut_bridge.name.label" = "指令名称";
+"shortcut_bridge.open_create" = "第 3 步：打开「快捷指令」新建指令";
+"shortcut_bridge.open_create.subtitle" = "添加动作「打开 URL」→ 粘贴上述链接 → 命名为上方名称";
+"shortcut_bridge.test_jump" = "测试一键直达「定位服务」";
+"shortcut_bridge.pro_tip.header" = "进阶提示（多步快捷指令免中转）";
+"shortcut_bridge.pro_tip.body" = "若你在「快捷指令」中组合调用 Reloc 动作，也可关闭动作里的「自动跳转系统定位服务设置」，再紧接添加 Apple 内置的「打开 URL」动作（会自动接收 Reloc 输出的 prefs:root=Privacy&path=LOCATION），即可零中转直达。";
+"shortcut_bridge.manual_fallback.button" = "暂不配置，开启浮窗并手动进入设置";
+"shortcut_bridge.manual_fallback.footer" = "系统仅允许第三方 App 打开自身权限页。进入设置后请点左上角返回主列表，再手动进入「隐私与安全性 > 定位服务」关闭再开启总开关。";
+
+/* 零弹窗刷新定位服务动作与双模式引导 */
+"intent.refresh.title" = "刷新定位服务缓存";
+"intent.refresh.desc" = "智能识别当前定位状态：运行虚拟定位时拉起 7s/18s 刷新浮窗，已停止时拉起 7s 恢复真实 GPS 浮窗，并输出 prefs:root=Privacy&path=LOCATION 供系统「打开 URL」零弹窗直达。";
+"intent.refresh.short" = "刷新定位";
+"Refresh Location Services cache" = "刷新定位服务缓存";
+"settings.shortcuts.refresh_summary" = "智能拉起当前刷新/恢复浮窗并输出定位服务链接（配合控制中心/轻点背面零弹窗）";
+"shortcut_bridge.mode.label" = "跳转模式";
+"shortcut_bridge.mode.silent" = "零弹窗（推荐）";
+"shortcut_bridge.mode.in_app" = "App 内按钮";
+"shortcut_bridge.silent.intro.title" = "控制中心 / 轻点背面 / 操作键：真正零弹窗直达";
+"shortcut_bridge.silent.intro.body" = "通过系统级入口触发时，iOS 走隐藏横幅守护进程而非快捷指令主程序：无 0.3 秒界面闪烁，后台多任务不留快捷指令卡片，底部横条一滑即可在 Reloc 与「设置」间直接切换。";
+"shortcut_bridge.silent.steps.header" = "3 步配置零弹窗无感刷新";
+"shortcut_bridge.silent.steps.footer" = "配好后，平时在 Reloc 选点开始或停止定位，直接敲两下机背 / 按操作键 / 点控制中心圆钮即可挂起浮窗并静默直达「定位服务」。";
+"shortcut_bridge.silent.step1.title" = "第 1 步：打开「快捷指令」新建指令";
+"shortcut_bridge.silent.step1.subtitle" = "建议命名为「刷新定位服务」";
+"shortcut_bridge.silent.step2.title" = "第 2 步：添加两步动作";
+"shortcut_bridge.silent.step2.subtitle" = "① 搜索 Reloc 添加「刷新定位服务缓存」（默认已关闭中转）；② 紧接添加系统内置「打开 URL」（自动接收上一步输出的 prefs: 链接，无需手动填写）。";
+"shortcut_bridge.silent.step3.title" = "第 3 步：绑定到系统无感入口";
+"shortcut_bridge.silent.step3.subtitle" = "iOS 18+ 控制中心添加「运行快捷指令」控件选该指令；或在系统「设置 → 辅助功能 → 触控 → 轻点背面」/「操作按钮」中绑定该指令。";

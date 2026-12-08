@@ -15,6 +15,7 @@
 "common.stop" = "停止";
 "common.restore" = "恢復";
 "common.enable" = "前往開啟";
+"common.done" = "完成";
 
 /* 外觀、地圖來源與樣式 */
 "appearance.system" = "跟隨系統";
@@ -67,7 +68,7 @@
 "settings.shortcuts.open_app" = "開啟 Apple「捷徑」";
 "settings.shortcuts.copy_prefs_title" = "複製系統定位服務直達連結";
 "settings.shortcuts.copied" = "已複製";
-"settings.shortcuts.footer" = "在「捷徑」App 搜尋 Reloc 即可加入以上動作；若需自行串接跳轉，可在「開始虛擬定位」後接「打開 URL」並傳入 prefs:root=Privacy&path=LOCATION。";
+"settings.shortcuts.footer" = "由於 iOS 禁止第三方 App 直接開啟 prefs: 私有連結，建議在上方設定一次「Reloc Location Services」輔助捷徑以解鎖 App 內與桌面/控制中心一鍵直達；若自建多步捷徑，也可關閉動作內的「自動跳轉」並於後方串接系統「打開 URL」動作接收輸出的 prefs:root=Privacy&path=LOCATION。";
 
 /* 地圖選點 */
 "map.search.placeholder" = "搜尋地點或輸入 緯度, 經度";
@@ -130,6 +131,15 @@
 "map.search.error.not_found" = "找不到相符的地點，請嘗試其他關鍵字";
 "map.search.error.throttled" = "搜尋過於頻繁，請稍後再試";
 "map.search.error.network" = "搜尋失敗，請檢查網路連線";
+"map.search.engine.apple" = "Apple";
+"map.search.engine.osm" = "OSM";
+"map.search.osm_action" = "在 OpenStreetMap 中搜尋「%@」";
+"map.search.osm_submit_hint" = "點擊直接查詢 OpenStreetMap";
+"map.precision.title" = "準星精確選點";
+"map.precision.subtitle" = "拖動地圖或點方向鍵微調中心點";
+"map.precision.confirm" = "選定此處";
+"map.precision.add_waypoint" = "新增途經點";
+"map.precision.step" = "步進 %dm";
 
 /* 收藏與路線 */
 "places.title" = "收藏與路線";
@@ -413,6 +423,8 @@
 "places.group.all" = "全部";
 "places.group.ungrouped" = "未分組";
 "places.action.edit" = "編輯";
+"places.action.reorder" = "排序";
+"places.action.move_to_top" = "移至頂部";
 "places.edit.title" = "編輯收藏地點";
 "places.edit.section.basic" = "基本資訊與分組";
 "places.edit.group.placeholder" = "分組標籤（選填，如 打卡 / 跑步 / 遊戲）";
@@ -446,3 +458,54 @@
 "intent.start_coord.title" = "指定座標定位";
 "intent.start_coord.desc" = "依自訂經緯度（支援 WGS-84 與 GCJ-02）啟動虛擬外設定位，適合自動化與 NFC 連動。";
 "Locate at (${latitude}, ${longitude})" = "定位至座標 (${latitude}, ${longitude})";
+
+/* 關於與版本資訊 */
+"settings.section.about" = "關於";
+"settings.about.version" = "版本號";
+"settings.about.build" = "建置號";
+"settings.about.built" = "建置時間";
+"settings.about.unknown" = "未知";
+"settings.about.github" = "GitHub 開源儲存庫";
+"settings.about.footer" = "Reloc 依 GNU AGPL-3.0 授權條款開源發布，僅供本機定位相關的應用程式開發與測試除錯使用。";
+
+/* 定位服務捷徑直達橋接 */
+"settings.shortcuts.bridge_title" = "「定位服務」一鍵直達設定";
+"settings.shortcuts.bridge_subtitle" = "目前輔助捷徑：%@";
+"shortcut_bridge.nav_title" = "「定位服務」直達設定";
+"shortcut_bridge.intro.title" = "一次性設定，永久直達「定位服務」";
+"shortcut_bridge.intro.body" = "iOS 沙盒封鎖第三方 App 直接開啟 prefs: 私有連結（回退開啟的 Reloc 權限頁無法清除系統定位快取）。在系統「捷徑」中建立一條 1 步驟輔助捷徑，即可讓 App 內一鍵重新整理與桌面/控制中心捷徑穩定直達「隱私權與安全性 > 定位服務」。";
+"shortcut_bridge.missing.title" = "尚未建立輔助捷徑「%@」";
+"shortcut_bridge.missing.body" = "已自動複製定位頁直達連結。只需在「捷徑」App 花 15 秒建立一條包含「打開 URL」的捷徑，之後每次一鍵重新整理即可直接開啟「隱私權與安全性 > 定位服務」。";
+"shortcut_bridge.install_shortcuts" = "前往 App Store 重新安裝 Apple「捷徑」";
+"shortcut_bridge.steps.header" = "3 步驟完成設定（僅需一次）";
+"shortcut_bridge.steps.footer" = "建立完成後請確認捷徑名稱與上方一致；若你已有同類捷徑，直接將上方名稱改為現有名稱即可。";
+"shortcut_bridge.step1.title" = "第 1 步：複製系統定位服務連結";
+"shortcut_bridge.step2.title" = "第 2 步：複製輔助捷徑名稱";
+"shortcut_bridge.name.label" = "捷徑名稱";
+"shortcut_bridge.open_create" = "第 3 步：開啟「捷徑」新增捷徑";
+"shortcut_bridge.open_create.subtitle" = "加入動作「打開 URL」→ 貼上上述連結 → 命名為上方名稱";
+"shortcut_bridge.test_jump" = "測試一鍵直達「定位服務」";
+"shortcut_bridge.pro_tip.header" = "進階提示（多步捷徑零中轉）";
+"shortcut_bridge.pro_tip.body" = "若你在「捷徑」中組合呼叫 Reloc 動作，也可關閉動作內的「自動跳轉系統定位服務設定」，再緊接加入 Apple 內建的「打開 URL」動作（會自動接收 Reloc 輸出的 prefs:root=Privacy&path=LOCATION），即可零中轉直達。";
+"shortcut_bridge.manual_fallback.button" = "暫不設定，開啟浮窗並手動前往設定";
+"shortcut_bridge.manual_fallback.footer" = "系統僅允許第三方 App 開啟自身權限頁。進入設定後請點左上角返回主列表，再手動進入「隱私權與安全性 > 定位服務」關閉並重開總開關。";
+
+/* 零彈窗重新整理定位服務動作與雙模式引導 */
+"intent.refresh.title" = "重新整理定位服務快取";
+"intent.refresh.desc" = "智慧辨識目前狀態：虛擬定位運行中拉起 7s/18s 重新整理浮窗，已停止時拉起 7s 恢復真實 GPS 浮窗，並輸出 prefs:root=Privacy&path=LOCATION 供系統「打開 URL」零彈窗直達。";
+"intent.refresh.short" = "重新整理定位";
+"Refresh Location Services cache" = "重新整理定位服務快取";
+"settings.shortcuts.refresh_summary" = "智慧啟動目前重新整理／恢復浮窗並輸出定位服務連結（搭配控制中心／背面輕點零彈窗）";
+"shortcut_bridge.mode.label" = "跳轉模式";
+"shortcut_bridge.mode.silent" = "零彈窗（推薦）";
+"shortcut_bridge.mode.in_app" = "App 內按鈕";
+"shortcut_bridge.silent.intro.title" = "控制中心／背面輕點／動作按鈕：真正零彈窗直達";
+"shortcut_bridge.silent.intro.body" = "透過系統入口觸發時，iOS 會走隱藏橫幅背景程序而非捷徑主畫面：無 0.3 秒閃爍，背景多工不留捷徑卡片，底部橫條一滑即可在 Reloc 與「設定」間直接切換。";
+"shortcut_bridge.silent.steps.header" = "3 步驟設定零彈窗無感重新整理";
+"shortcut_bridge.silent.steps.footer" = "設定完成後，在 Reloc 選點啟動或停止定位時，直接輕點機背兩下／按動作按鈕／點控制中心按鈕即可開啟浮窗並靜默直達「定位服務」。";
+"shortcut_bridge.silent.step1.title" = "第 1 步：開啟「捷徑」新增捷徑";
+"shortcut_bridge.silent.step1.subtitle" = "建議命名為「重新整理定位服務」";
+"shortcut_bridge.silent.step2.title" = "第 2 步：加入兩個動作";
+"shortcut_bridge.silent.step2.subtitle" = "① 搜尋 Reloc 加入「重新整理定位服務快取」（預設已關閉中轉）；② 緊接加入系統內建「打開 URL」（會自動接收上一步輸出的 prefs: 連結）。";
+"shortcut_bridge.silent.step3.title" = "第 3 步：綁定至系統無感入口";
+"shortcut_bridge.silent.step3.subtitle" = "在 iOS 18+ 控制中心加入「執行捷徑」控制項目；或於「設定 → 輔助使用 → 觸控 → 背面輕點」／「動作按鈕」綁定該捷徑。";

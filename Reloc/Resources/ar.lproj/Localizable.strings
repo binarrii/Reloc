@@ -15,6 +15,7 @@
 "common.stop" = "إيقاف";
 "common.restore" = "استئناف";
 "common.enable" = "فتح الإعدادات";
+"common.done" = "تم";
 
 /* Appearance, Map Sources & Styles */
 "appearance.system" = "متابعة النظام";
@@ -67,7 +68,7 @@
 "settings.shortcuts.open_app" = "فتح اختصارات Apple";
 "settings.shortcuts.copy_prefs_title" = "نسخ الرابط المعمّق لخدمات الموقع";
 "settings.shortcuts.copied" = "تم النسخ";
-"settings.shortcuts.footer" = "ابحث عن Reloc في تطبيق الاختصارات لإضافة هذين الإجراءين. لاستخدام إجراء فتح الرابط الخاص بالاختصارات بدلاً من ذلك، مرّر prefs:root=Privacy&path=LOCATION بعد بدء الموقع الافتراضي.";
+"settings.shortcuts.footer" = "نظرًا لأن iOS يمنع التطبيقات من فتح روابط prefs: الخاصة مباشرة، أعدّ اختصار المساعد \"Reloc Location Services\" مرة واحدة أعلاه للانتقال بنقرة واحدة من داخل Reloc ومن الشاشة الرئيسية ومركز التحكم. يمكنك أيضًا إيقاف الانتقال التلقائي وإلحاق إجراء «فتح عناوين URL» الأصلي لاستقبال prefs:root=Privacy&path=LOCATION مباشرة.";
 
 /* Map Picker */
 "map.search.placeholder" = "ابحث عن مكان أو خط العرض، خط الطول";
@@ -130,6 +131,15 @@
 "map.search.error.not_found" = "لم يُعثر على أماكن مطابقة. جرب كلمة بحث أخرى.";
 "map.search.error.throttled" = "عمليات بحث كثيرة جدًا. الرجاء المحاولة مجددًا بعد قليل.";
 "map.search.error.network" = "فشل البحث. يرجى التحقق من اتصال الشبكة.";
+"map.search.engine.apple" = "Apple";
+"map.search.engine.osm" = "OSM";
+"map.search.osm_action" = "البحث عن \"%@\" في OpenStreetMap";
+"map.search.osm_submit_hint" = "اضغط للبحث في OpenStreetMap";
+"map.precision.title" = "تحديد دقيق بالمؤشر";
+"map.precision.subtitle" = "حرّك الخريطة أو استخدم الأسهم للضبط الدقيق";
+"map.precision.confirm" = "تحديد المركز";
+"map.precision.add_waypoint" = "إضافة نقطة مسار";
+"map.precision.step" = "خطوة %dم";
 
 /* Places Sheet */
 "places.title" = "المحفوظات والمسارات";
@@ -413,6 +423,8 @@
 "places.group.all" = "الكل";
 "places.group.ungrouped" = "بدون مجموعة";
 "places.action.edit" = "تعديل";
+"places.action.reorder" = "ترتيب";
+"places.action.move_to_top" = "نقل إلى الأعلى";
 "places.edit.title" = "تعديل المكان المحفوظ";
 "places.edit.section.basic" = "التفاصيل والمجموعة";
 "places.edit.group.placeholder" = "وسم المجموعة (اختياري، مثل العمل / الجري / الألعاب)";
@@ -446,3 +458,54 @@
 "intent.start_coord.title" = "بدء الموقع عند الإحداثيات";
 "intent.start_coord.desc" = "حقن GPS افتراضي عند خط عرض وطول مخصصين (يدعم WGS-84 وGCJ-02)، مثالي لاختصارات وأتمتة NFC.";
 "Locate at (${latitude}, ${longitude})" = "تحديد الموقع عند (${latitude}, ${longitude})";
+
+/* حول ومعلومات الإصدار */
+"settings.section.about" = "حول";
+"settings.about.version" = "الإصدار";
+"settings.about.build" = "رقم البناء";
+"settings.about.built" = "تاريخ البناء";
+"settings.about.unknown" = "غير معروف";
+"settings.about.github" = "عرض على GitHub";
+"settings.about.footer" = "Reloc برنامج مفتوح المصدر مرخّص بموجب GNU AGPL-3.0، ومخصّص حصريًا لتطوير واختبار التطبيقات المعتمدة على الموقع على جهازك الخاص.";
+
+/* جسر الاختصارات لخدمات الموقع */
+"settings.shortcuts.bridge_title" = "إعداد الانتقال المباشر إلى خدمات الموقع";
+"settings.shortcuts.bridge_subtitle" = "الاختصار المساعد: %@";
+"shortcut_bridge.nav_title" = "جسر خدمات الموقع";
+"shortcut_bridge.intro.title" = "إعداد لمرة واحدة للوصول المباشر إلى خدمات الموقع";
+"shortcut_bridge.intro.body" = "يمنع نظام iOS التطبيقات الخارجية من فتح روابط prefs: الخاصة مباشرة (والانتقال إلى صفحة أذونات Reloc لا يمسح ذاكرة الموقع المؤقتة). إنشاء اختصار بإجراء واحد في تطبيق «الاختصارات» يفتح «الخصوصية والأمن > خدمات الموقع» مباشرة بنقرة واحدة من داخل التطبيق ومن الشاشة الرئيسية ومركز التحكم.";
+"shortcut_bridge.missing.title" = "لم يُعثر على الاختصار المساعد \"%@\"";
+"shortcut_bridge.missing.body" = "تم نسخ رابط خدمات الموقع تلقائيًا. أنشئ اختصارًا واحدًا يحتوي على إجراء «فتح عناوين URL» خلال 15 ثانية ليفتح كل تحديث بنقرة واحدة صفحة خدمات الموقع مباشرة.";
+"shortcut_bridge.install_shortcuts" = "إعادة تثبيت تطبيق «الاختصارات» من App Store";
+"shortcut_bridge.steps.header" = "الإعداد في 3 خطوات (مرة واحدة فقط)";
+"shortcut_bridge.steps.footer" = "تأكد من تطابق اسم الاختصار مع الاسم أعلاه. إذا كان لديك اختصار جاهز بالفعل، ما عليك سوى كتابة اسمه أعلاه.";
+"shortcut_bridge.step1.title" = "الخطوة 1: نسخ رابط خدمات الموقع";
+"shortcut_bridge.step2.title" = "الخطوة 2: نسخ اسم الاختصار المساعد";
+"shortcut_bridge.name.label" = "اسم الاختصار";
+"shortcut_bridge.open_create" = "الخطوة 3: فتح «الاختصارات» وإنشاء جديد";
+"shortcut_bridge.open_create.subtitle" = "أضف إجراء «فتح عناوين URL» ← الصق الرابط ← سمِّه بالاسم أعلاه";
+"shortcut_bridge.test_jump" = "اختبار الانتقال المباشر إلى خدمات الموقع";
+"shortcut_bridge.pro_tip.header" = "نصيحة متقدمة (اختصار متعدد الخطوات بلا وسيط)";
+"shortcut_bridge.pro_tip.body" = "عند بناء اختصارك الخاص باستخدام إجراء Reloc، يمكنك إيقاف «الانتقال التلقائي إلى خدمات الموقع» وإلحاق إجراء Apple الأصلي «فتح عناوين URL» ليستقبل prefs:root=Privacy&path=LOCATION تلقائيًا دون أي تحويل إضافي.";
+"shortcut_bridge.manual_fallback.button" = "تخطي الآن: بدء PiP وفتح الإعدادات يدويًا";
+"shortcut_bridge.manual_fallback.footer" = "يسمح iOS للتطبيقات الخارجية بفتح صفحة إعداداتها فقط. بعد فتح الإعدادات اضغط رجوع ثم افتح «الخصوصية والأمن > خدمات الموقع» لتبديل المفتاح الرئيسي.";
+
+/* إجراء تحديث خدمات الموقع بلا نافذة منبثقة ودليل الوضع المزدوج */
+"intent.refresh.title" = "تحديث ذاكرة خدمات الموقع";
+"intent.refresh.desc" = "يُطلق تلقائيًا مؤقت PiP (7 أو 18 ثانية) أثناء تشغيل GPS الافتراضي أو مؤقت الاستعادة (7 ثوانٍ) عند الإيقاف، ويُخرج prefs:root=Privacy&path=LOCATION للربط مع إجراء «فتح عناوين URL» دون فتح تطبيق الاختصارات.";
+"intent.refresh.short" = "تحديث الموقع";
+"Refresh Location Services cache" = "تحديث ذاكرة خدمات الموقع";
+"settings.shortcuts.refresh_summary" = "مؤقت PiP ذكي + إخراج رابط خدمات الموقع لمركز التحكم أو الضغط من الخلف بلا نافذة";
+"shortcut_bridge.mode.label" = "وضع الانتقال";
+"shortcut_bridge.mode.silent" = "بلا نافذة (موصى به)";
+"shortcut_bridge.mode.in_app" = "زر داخل التطبيق";
+"shortcut_bridge.silent.intro.title" = "مركز التحكم / الضغط من الخلف / زر الإجراءات: دون فتح تطبيق الاختصارات";
+"shortcut_bridge.silent.intro.body" = "عند التشغيل من نقاط النظام، يستخدم iOS خدمة الشعار المخفية بدل فتح تطبيق الاختصارات: لا وميض 0.3 ثانية، ولا بطاقة إضافية في مبدّل التطبيقات، مع تنقّل سلس مباشرةً بين Reloc والإعدادات.";
+"shortcut_bridge.silent.steps.header" = "الإعداد في 3 خطوات (بلا نافذة)";
+"shortcut_bridge.silent.steps.footer" = "بعد الإعداد، وعند بدء أو إيقاف الموقع داخل Reloc، يكفي النقر على زر مركز التحكم أو الضغط مرتين على ظهر الهاتف لتشغيل PiP والانتقال صامتًا إلى خدمات الموقع.";
+"shortcut_bridge.silent.step1.title" = "الخطوة 1: فتح «الاختصارات» وإنشاء اختصار جديد";
+"shortcut_bridge.silent.step1.subtitle" = "مثلًا باسم «تحديث خدمات الموقع»";
+"shortcut_bridge.silent.step2.title" = "الخطوة 2: إضافة إجراءين";
+"shortcut_bridge.silent.step2.subtitle" = "1) أضف إجراء Reloc «تحديث ذاكرة خدمات الموقع» (الانتقال التلقائي متوقف افتراضيًا)؛ 2) ألحق إجراء Apple الأصلي «فتح عناوين URL» (يتلقى رابط prefs: تلقائيًا).";
+"shortcut_bridge.silent.step3.title" = "الخطوة 3: الربط بمشغّل نظام";
+"shortcut_bridge.silent.step3.subtitle" = "أضف عنصر «تشغيل اختصار» في مركز التحكم (iOS 18+)، أو اربطه في الإعدادات ← تسهيلات الاستخدام ← اللمس ← الضغط من الخلف أو زر الإجراءات.";

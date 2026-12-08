@@ -15,6 +15,7 @@
 "common.stop" = "停止";
 "common.restore" = "再開";
 "common.enable" = "設定を開く";
+"common.done" = "完了";
 
 /* Appearance, Map Sources & Styles */
 "appearance.system" = "システムに合わせる";
@@ -67,7 +68,7 @@
 "settings.shortcuts.open_app" = "Apple「ショートカット」を開く";
 "settings.shortcuts.copy_prefs_title" = "位置情報サービスのリンクをコピー";
 "settings.shortcuts.copied" = "コピー済み";
-"settings.shortcuts.footer" = "「ショートカット」アプリでRelocを検索すると、これら2つのアクションを追加できます。「ショートカット」標準の「URLを開く」アクションを続けて使う場合は、「仮想位置情報を開始」の後に prefs:root=Privacy&path=LOCATION を渡してください。";
+"settings.shortcuts.footer" = "iOS はサードパーティアプリから prefs: プライベートリンクを直接開くことを制限しているため、上の「Reloc Location Services」補助ショートカットを一度作成するとアプリ内やホーム画面／コントロールセンターからも直接ジャンプできます。独自の複数手順ショートカットでは、Reloc アクションの自動遷移をオフにして標準の「URL を開く」を続けることも可能です。";
 
 /* Map Picker */
 "map.search.placeholder" = "場所を検索 または 緯度, 経度";
@@ -130,6 +131,15 @@
 "map.search.error.not_found" = "一致する場所が見つかりません。別のキーワードでお試しください。";
 "map.search.error.throttled" = "検索回数が多すぎます。しばらくしてからもう一度お試しください。";
 "map.search.error.network" = "検索に失敗しました。ネットワーク接続を確認してください。";
+"map.search.engine.apple" = "Apple";
+"map.search.engine.osm" = "OSM";
+"map.search.osm_action" = "OpenStreetMapで「%@」を検索";
+"map.search.osm_submit_hint" = "タップしてOpenStreetMapを検索";
+"map.precision.title" = "照準で精密選択";
+"map.precision.subtitle" = "地図を動かすか矢印で微調整";
+"map.precision.confirm" = "ここを選択";
+"map.precision.add_waypoint" = "経由地を追加";
+"map.precision.step" = "移動幅 %dm";
 
 /* Places Sheet */
 "places.title" = "保存済み・ルート";
@@ -413,6 +423,8 @@
 "places.group.all" = "すべて";
 "places.group.ungrouped" = "未分類";
 "places.action.edit" = "編集";
+"places.action.reorder" = "並び替え";
+"places.action.move_to_top" = "先頭へ移動";
 "places.edit.title" = "お気に入りを編集";
 "places.edit.section.basic" = "基本情報とグループ";
 "places.edit.group.placeholder" = "グループ（任意：仕事 / ランニング / ゲーム等）";
@@ -446,3 +458,54 @@
 "intent.start_coord.title" = "座標を指定して位置を開始";
 "intent.start_coord.desc" = "指定した緯度・経度（WGS-84 / GCJ-02 対応）で仮想 GPS を開始します。";
 "Locate at (${latitude}, ${longitude})" = "座標 (${latitude}, ${longitude}) に位置を設定";
+
+/* アプリ情報・バージョン */
+"settings.section.about" = "情報";
+"settings.about.version" = "バージョン";
+"settings.about.build" = "ビルド番号";
+"settings.about.built" = "ビルド日時";
+"settings.about.unknown" = "不明";
+"settings.about.github" = "GitHub リポジトリ";
+"settings.about.footer" = "Reloc は GNU AGPL-3.0 ライセンスの下で公開されているオープンソースソフトウェアであり、ご自身の端末での位置情報アプリ開発およびテスト目的専用です。";
+
+/* 位置情報サービス直通ショートカットブリッジ */
+"settings.shortcuts.bridge_title" = "「位置情報サービス」ワンタップ設定";
+"settings.shortcuts.bridge_subtitle" = "補助ショートカット: %@";
+"shortcut_bridge.nav_title" = "位置情報サービス直通設定";
+"shortcut_bridge.intro.title" = "一度の設定で「位置情報サービス」へ直接ジャンプ";
+"shortcut_bridge.intro.body" = "iOS のサンドボックス制限により、アプリから prefs: リンクを直接開けません（Reloc 個別の権限画面ではシステムの位置キャッシュを消去できません）。Apple「ショートカット」に1アクションの補助ショートカットを作成すると、アプリ内およびホーム画面・コントロールセンターから確実に「プライバシーとセキュリティ > 位置情報サービス」へ移動できます。";
+"shortcut_bridge.missing.title" = "補助ショートカット「%@」が見つかりません";
+"shortcut_bridge.missing.body" = "位置情報サービスの URL をクリップボードにコピーしました。「ショートカット」アプリで「URL を開く」アクションを1つ作成するだけで、次回からワンタップで直接開けます。";
+"shortcut_bridge.install_shortcuts" = "App Store で Apple「ショートカット」を再インストール";
+"shortcut_bridge.steps.header" = "3ステップ設定（初回のみ）";
+"shortcut_bridge.steps.footer" = "ショートカット名が上の欄と一致していることを確認してください。既存のショートカットを使う場合は上の名称を変更するだけでOKです。";
+"shortcut_bridge.step1.title" = "手順1：位置情報サービスの URL をコピー";
+"shortcut_bridge.step2.title" = "手順2：補助ショートカット名をコピー";
+"shortcut_bridge.name.label" = "ショートカット名";
+"shortcut_bridge.open_create" = "手順3：「ショートカット」を開いて新規作成";
+"shortcut_bridge.open_create.subtitle" = "「URL を開く」を追加 → URL をペースト → 上の名前を付ける";
+"shortcut_bridge.test_jump" = "「位置情報サービス」への遷移をテスト";
+"shortcut_bridge.pro_tip.header" = "ヒント（複数アクションで直接遷移）";
+"shortcut_bridge.pro_tip.body" = "ショートカット内で Reloc アクションを組み合わせる場合、「位置情報サービスへ自動遷移」をオフにし、直後に Apple 標準の「URL を開く」アクションを繋ぐ（出力される prefs:root=Privacy&path=LOCATION を自動受信）ことで中継なしに直接遷移できます。";
+"shortcut_bridge.manual_fallback.button" = "今はスキップ：PiP を開始して手動で設定を開く";
+"shortcut_bridge.manual_fallback.footer" = "iOS の仕様上、サードパーティアプリが直接開けるのは自アプリの設定画面のみです。開いたら左上で戻り、「プライバシーとセキュリティ > 位置情報サービス」を手動で切り替えてください。";
+
+/* ポップアップなし更新アクション＆デュアルモード案内 */
+"intent.refresh.title" = "位置情報キャッシュを更新";
+"intent.refresh.desc" = "仮想GPS稼働中は7秒/18秒の更新PiP、停止中は7秒の復元PiPを自動起動し、標準の「URLを開く」と繋いでポップアップなしで遷移できるよう prefs:root=Privacy&path=LOCATION を出力します。";
+"intent.refresh.short" = "位置を更新";
+"Refresh Location Services cache" = "位置情報キャッシュを更新";
+"settings.shortcuts.refresh_summary" = "状態に応じてPiPを起動し位置情報URLを出力（コントロールセンター／背面タップで完全サイレント遷移）";
+"shortcut_bridge.mode.label" = "遷移モード";
+"shortcut_bridge.mode.silent" = "画面切替なし(推奨)";
+"shortcut_bridge.mode.in_app" = "アプリ内ボタン";
+"shortcut_bridge.silent.intro.title" = "コントロールセンター／背面タップ／アクションボタン：ショートカット画面ゼロ";
+"shortcut_bridge.silent.intro.body" = "システム入口から実行すると iOS は隠しバナープロセスで処理するため、ショートカットアプリの0.3秒表示もタスク一覧への残留も一切なく、下部バーのスワイプだけで Reloc と設定を直接行き来できます。";
+"shortcut_bridge.silent.steps.header" = "3ステップ設定（ポップアップなし）";
+"shortcut_bridge.silent.steps.footer" = "設定後は Reloc で開始・停止した直後に背面ダブルタップ／アクションボタン／コントロールセンターを押すだけで PiP 表示から「位置情報サービス」へ直接遷移します。";
+"shortcut_bridge.silent.step1.title" = "手順1：「ショートカット」を開いて新規作成";
+"shortcut_bridge.silent.step1.subtitle" = "名前例：「位置情報を更新」";
+"shortcut_bridge.silent.step2.title" = "手順2：2つのアクションを追加";
+"shortcut_bridge.silent.step2.subtitle" = "① Reloc の「位置情報キャッシュを更新」を追加（自動遷移はオフのまま）；② 続けて標準の「URLを開く」を追加（出力された prefs: URL を自動受信します）。";
+"shortcut_bridge.silent.step3.title" = "手順3：システムトリガーに割り当て";
+"shortcut_bridge.silent.step3.subtitle" = "iOS 18+ コントロールセンターに「ショートカットを実行」を追加するか、設定 → アクセシビリティ → タッチ → 背面タップ／アクションボタンに設定します。";
