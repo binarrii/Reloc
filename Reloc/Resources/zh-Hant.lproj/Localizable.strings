@@ -45,7 +45,7 @@
 "settings.duration.seconds" = "%d 秒";
 "settings.duration.hours" = "%d 小時";
 "settings.gcj02" = "中國大陸地圖 GCJ-02 糾偏";
-"settings.micro_jitter" = "自然微漂移（±0.6m GPS 抖動）";
+"settings.micro_jitter" = "自然微漂移（±0.3m GPS 抖動）";
 "settings.dynamic_island.title" = "動態島背景提示";
 "settings.dynamic_island.on_hint" = "背景執行時在動態島 / 狀態列顯示藍色定位提示";
 "settings.dynamic_island.off_ready" = "已隱藏動態島提示（靜默背景定位執行中）";
@@ -403,19 +403,19 @@
 "settings.refresh_countdown.seconds" = "%d 秒";
 "route.action.reverse" = "反轉路線";
 "settings.proxy_rules.title" = "遠距離防回彈代理規則";
-"settings.proxy_rules.subtitle" = "Surge / Shadowrocket / Loon 安全規則（不影響地圖）";
+"settings.proxy_rules.subtitle" = "封鎖 Apple gs-loc 與高德 bluedot 驗證（不影響地圖）";
 "settings.shortcuts.route_summary" = "選擇已收藏路線並直接啟動軌跡模擬";
 "settings.shortcuts.coord_summary" = "支援直接傳入任意經緯度（WGS-84 或 GCJ-02）連動自動化";
 
 "proxy_rules.title" = "防回彈代理規則";
 "proxy_rules.intro.title" = "穩定鎖定遠距離座標（>15 km）";
-"proxy_rules.intro.body" = "僅封鎖 Apple 的 gs-loc Wi-Fi/基地台輔助驗證網域，可在不開啟飛航模式的情況下大幅降低遠距離回彈機率。";
+"proxy_rules.intro.body" = "精準攔截 Apple gs-loc 與高德 bluedot 網路定位驗證介面，可在不開啟飛航模式的情況下大幅降低遠距離回彈機率。";
 "proxy_rules.format.header" = "規則格式";
 "proxy_rules.format.label" = "代理軟體";
 "proxy_rules.copy" = "一鍵複製規則";
 "proxy_rules.copied" = "已複製到剪貼簿";
 "proxy_rules.export_file" = "匯出模組 / 外掛檔案";
-"proxy_rules.warning.footer" = "僅封鎖 gs-loc.apple.com 與 gs-loc-cn.apple.com。請勿整段封鎖 ls.apple.com，否則會導致 Apple 地圖圖磚、地點搜尋與道路規劃失效。";
+"proxy_rules.warning.footer" = "僅透過 apple + gs-loc 組合條件與高德 bluedot 定位驗證後綴精準攔截網路複核請求。請勿整段封鎖 ls.apple.com、autonavi.com 或單獨攔截 gs-loc 關鍵字，否則可能影響地圖圖磚、地點搜尋與道路規劃。";
 
 /* 收藏搜尋、分組與完整編輯 */
 "places.search.placeholder" = "搜尋收藏、分組或路線";

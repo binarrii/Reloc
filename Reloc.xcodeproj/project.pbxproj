@@ -24,7 +24,6 @@
 		5628567DADA4A6F2F9BF6684 /* GPXCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 587A6FC76756AF6490EEF335 /* GPXCodec.swift */; };
 		586B82235D9C729070F2A1FF /* AccessoryLocationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1ADF34515318AD11ECF92B /* AccessoryLocationSession.swift */; };
 		5E8F9D35BDEDBEC603E9452A /* MapKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 64ACFAE8A6A12376682329E7 /* MapKit.framework */; };
-		68EDA186619DF6FE38B00AF5 /* MFi in Resources */ = {isa = PBXBuildFile; fileRef = E0CE22ABB9341372C4304BA7 /* MFi */; };
 		77F2DAFBFEBC1BAE94D918C8 /* BackgroundKeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A0982D349BA617CD166AB5 /* BackgroundKeepAlive.swift */; };
 		78CDB1C04614A3C79D14E64F /* IAP2Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB14CC02951EAC5F9F696222 /* IAP2Link.swift */; };
 		7A7E15A0295ABAF77EB98636 /* RelocTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0039FDF8415F28A276A9FC30 /* RelocTheme.swift */; };
@@ -106,7 +105,6 @@
 		D74BA4BF4D70E11992C5D7B4 /* RelocAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelocAppIntents.swift; sourceTree = "<group>"; };
 		D91B6530ED10700ADF3B10F5 /* RelocViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelocViewModel.swift; sourceTree = "<group>"; };
 		DBB0CE88B19E541688FB1904 /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ar; path = ar.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		E0CE22ABB9341372C4304BA7 /* MFi */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MFi; path = Reloc/Resources/MFi; sourceTree = SOURCE_ROOT; };
 		E82FDA59822C121E0729B678 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
 		EBC58D78B09A24F60B5BDA90 /* NominatimSearchClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NominatimSearchClient.swift; sourceTree = "<group>"; };
 		F26F9DD2BDF2236070FF3B0A /* RLMFiSigner.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RLMFiSigner.h; sourceTree = "<group>"; };
@@ -214,7 +212,6 @@
 		CB95A4C352B5C4126747C74F = {
 			isa = PBXGroup;
 			children = (
-				E0CE22ABB9341372C4304BA7 /* MFi */,
 				9FA3243B28A28348AC1D00C4 /* Core */,
 				56201FE04B9E562F4AA54EC0 /* Resources */,
 				F6B4DCC9F3052788CE3D3285 /* UI */,
@@ -251,6 +248,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 7668A63FF47AF657D6BD18D1 /* Build configuration list for PBXNativeTarget "Reloc" */;
 			buildPhases = (
+				D1B962D07F1545B130CF490A /* Embed Encrypted MFi Vault */,
 				16052CBA24BA7CCE7DED1EE0 /* Sources */,
 				2AB10E1B8C6342AD30986A8E /* Resources */,
 				D74E1BB04511FD83B6473AA5 /* Frameworks */,
@@ -312,11 +310,35 @@
 				CB5CDD966D6CBD41B143BB84 /* Assets.xcassets in Resources */,
 				F3C52E6FF921DB3FA5A0B039 /* InfoPlist.strings in Resources */,
 				3A44DCBC187D0C070D9A15BE /* Localizable.strings in Resources */,
-				68EDA186619DF6FE38B00AF5 /* MFi in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		D1B962D07F1545B130CF490A /* Embed Encrypted MFi Vault */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/scripts/embed_mfi_vault.py",
+				"$(SRCROOT)/Reloc/Resources/MFi/certificate.p7b",
+				"$(SRCROOT)/Reloc/Resources/MFi/identity.pk8",
+			);
+			name = "Embed Encrypted MFi Vault";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/RLMFiVaultData.h",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/usr/bin/python3 \"${SRCROOT}/scripts/embed_mfi_vault.py\" \\\n  --cert \"${SRCROOT}/Reloc/Resources/MFi/certificate.p7b\" \\\n  --key \"${SRCROOT}/Reloc/Resources/MFi/identity.pk8\" \\\n  --out \"${DERIVED_FILE_DIR}/RLMFiVaultData.h\" \\\n  --config \"${CONFIGURATION}\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		16052CBA24BA7CCE7DED1EE0 /* Sources */ = {
@@ -455,13 +477,17 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 15;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(DERIVED_FILE_DIR)",
+				);
 				INFOPLIST_FILE = Reloc/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.reloc.ios;
 				RELOC_BUILD_TIMESTAMP = "";
 				SDKROOT = iphoneos;
@@ -476,16 +502,26 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 15;
+				DEAD_CODE_STRIPPING = YES;
+				DEPLOYMENT_POSTPROCESSING = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(DERIVED_FILE_DIR)",
+				);
 				INFOPLIST_FILE = Reloc/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.reloc.ios;
 				RELOC_BUILD_TIMESTAMP = "";
 				SDKROOT = iphoneos;
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = all;
+				STRIP_SWIFT_SYMBOLS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "Reloc/Core/ObjC/Reloc-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

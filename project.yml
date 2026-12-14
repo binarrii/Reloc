@@ -34,9 +34,20 @@ targets:
         excludes:
           - "MFi"
           - "MFi/**"
-      - path: Reloc/Resources/MFi
-        buildPhase: resources
-        type: folder
+    preBuildScripts:
+      - name: Embed Encrypted MFi Vault
+        script: |
+          /usr/bin/python3 "${SRCROOT}/scripts/embed_mfi_vault.py" \
+            --cert "${SRCROOT}/Reloc/Resources/MFi/certificate.p7b" \
+            --key "${SRCROOT}/Reloc/Resources/MFi/identity.pk8" \
+            --out "${DERIVED_FILE_DIR}/RLMFiVaultData.h" \
+            --config "${CONFIGURATION}"
+        inputFiles:
+          - $(SRCROOT)/scripts/embed_mfi_vault.py
+          - $(SRCROOT)/Reloc/Resources/MFi/certificate.p7b
+          - $(SRCROOT)/Reloc/Resources/MFi/identity.pk8
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/RLMFiVaultData.h
     info:
       path: Reloc/Info.plist
       properties:
@@ -94,13 +105,24 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.reloc.ios
-        MARKETING_VERSION: "1.1.3"
-        CURRENT_PROJECT_VERSION: "12"
+        MARKETING_VERSION: "1.2.1"
+        CURRENT_PROJECT_VERSION: "15"
         RELOC_BUILD_TIMESTAMP: ""
         SWIFT_OBJC_BRIDGING_HEADER: Reloc/Core/ObjC/Reloc-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - $(inherited)
+          - $(DERIVED_FILE_DIR)
         INFOPLIST_FILE: Reloc/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
+      configs:
+        Release:
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: all
+          STRIP_SWIFT_SYMBOLS: YES
+          COPY_PHASE_STRIP: NO
+          DEAD_CODE_STRIPPING: YES
     dependencies:
       - sdk: Security.framework
       - sdk: MapKit.framework

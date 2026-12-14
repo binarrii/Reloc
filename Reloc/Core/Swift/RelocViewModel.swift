@@ -276,6 +276,9 @@ public final class RelocViewModel: ObservableObject {
 
     private var mfiSigner: RLMFiSigner?
     private var session: AccessoryLocationSession?
+    /// Real location cached within 24h, used strictly for stop-time accuracy degradation.
+    private var freshRealLocationForDegrade: TargetLocation?
+    /// Real location cached within 30 days, used for >15 km distant detection (UI, PiP auto 18s, high-authority NMEA).
     private var lastKnownRealLocation: TargetLocation?
     private var lastPersistedRealLocation: TargetLocation?
     private let networkPathMonitor = NWPathMonitor()
@@ -297,6 +300,7 @@ public final class RelocViewModel: ObservableObject {
     private var refreshCountdownTask: Task<Void, Never>?
     private var locationStopDebounceTask: Task<Void, Never>?
     private var locationRefreshSawDisabled = false
+    private var locationRefreshRecoveryTriggered = false
     private var locationRefreshRetryCount = 0
     private var consecutiveLockLossCount = 0
     private var lastAccessoryVerticalAccuracy: Double?
@@ -412,8 +416,9 @@ public final class RelocViewModel: ObservableObject {
         self.isAppInForeground = UIApplication.shared.applicationState != .background
 
         self.mfiSigner = store.loadBundledMFiSigner()
-        self.lastKnownRealLocation = store.loadCachedRealLocation()
-        self.lastPersistedRealLocation = self.lastKnownRealLocation
+        self.freshRealLocationForDegrade = store.loadCachedRealLocation(maxAgeSeconds: 24 * 3600)
+        self.lastKnownRealLocation = store.loadCachedRealLocation(maxAgeSeconds: 30 * 24 * 3600)
+        self.lastPersistedRealLocation = self.freshRealLocationForDegrade
         self.keepAlive.setBackgroundIndicatorEnabled(self.backgroundLocationIndicatorEnabled)
 
         LocationRefreshPresenter.shared.onGuideClosed = { [weak self] in
@@ -469,6 +474,11 @@ public final class RelocViewModel: ObservableObject {
         self.keepAlive.onAuthorizationChange = { [weak self] status, accuracy in
             guard let self else { return }
             self.coreLocation.syncAuthorization(status: status, accuracy: accuracy)
+            if self.locationAuthorizationStatus != status {
+                self.locationAuthorizationStatus = status
+            }
+            self.isLocationReducedAccuracy = self.coreLocation.isReducedAccuracy
+            self.handleCoreLocationAuthChangeForRestore(status)
         }
 
         self.coreLocation.onTelemetryUpdate = { [weak self] telemetry in
@@ -493,7 +503,7 @@ public final class RelocViewModel: ObservableObject {
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] status in
-                guard let self else { return }
+                guard let self, status == self.coreLocation.authorizationStatus else { return }
                 if self.locationAuthorizationStatus != status {
                     self.locationAuthorizationStatus = status
                 }
@@ -556,10 +566,24 @@ public final class RelocViewModel: ObservableObject {
         if snapshot.isRunning {
             session?.wakeForImmediateReconnect()
             if isLocationRefreshGuideActive && !LocationRefreshPresenter.shared.isActive {
-                handleRefreshGuideClosed()
+                LocationRefreshPresenter.shared.dismissInactiveGuide()
+                if isLocationRefreshGuideActive {
+                    handleRefreshGuideClosed()
+                }
+            }
+            if !isAccessoryLocationConfirmed {
+                session?.triggerFastBurst(seconds: 12.0)
+                if snapshot.activeSentences.isEmpty {
+                    keepAlive.refreshAfterLocationToggle(force: true)
+                } else {
+                    keepAlive.nudgeLocationSubscription()
+                }
             }
         } else if isRestoreRefreshGuideActive && !LocationRefreshPresenter.shared.isActive {
-            handleRefreshGuideClosed()
+            LocationRefreshPresenter.shared.dismissInactiveGuide()
+            if isRestoreRefreshGuideActive {
+                handleRefreshGuideClosed()
+            }
         }
     }
 
@@ -1844,17 +1868,24 @@ public final class RelocViewModel: ObservableObject {
 
     public func applyPendingLocationUpdate() {
         guard let pending = pendingLocation else { return }
+        let previousTarget = targetLocation
         let wasConfirmed = isAccessoryLocationConfirmed
-        targetLocation = pending
-        pendingLocation = nil
-        persistActiveTargetNameIfApplicable()
-        persistActiveTargetAddressIfApplicable()
+        let jumpMeters = RouteGeometry.distanceMeters(
+            lat1: previousTarget.latitude,
+            lon1: previousTarget.longitude,
+            lat2: pending.latitude,
+            lon2: pending.longitude
+        )
         isAccessoryLocationConfirmed = false
         consecutiveLockLossCount = 0
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
         lastAutoReconnectAt = 0
-        session?.notifyLocationUpdated(resetKalman: wasConfirmed, burstSeconds: 10.0)
+        pendingLocation = nil
+        targetLocation = pending
+        session?.notifyLocationUpdated(resetKalman: wasConfirmed && jumpMeters > 80.0, burstSeconds: 15.0)
+        persistActiveTargetNameIfApplicable()
+        persistActiveTargetAddressIfApplicable()
         recordRecent(name: selectedPlaceName, subtitle: selectedPlaceAddress, location: targetLocation)
         persistRecoveryRecord()
         if snapshot.isRunning {
@@ -2700,6 +2731,8 @@ public final class RelocViewModel: ObservableObject {
                         if self.isLocationRefreshGuideActive {
                             self.isLocationRefreshGuideActive = false
                             LocationRefreshPresenter.shared.finishLocationRefresh(succeeded: false, message: L10n.tr("pip.finish.stopped.message"))
+                        } else {
+                            LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
                         }
                         if wasRouteSession {
                             self.restorePlaceMetadataForActiveTarget()
@@ -2768,7 +2801,8 @@ public final class RelocViewModel: ObservableObject {
                 }
             }
         )
-        newSession.setFallbackRealLocation(lastKnownRealLocation)
+        newSession.setFallbackRealLocation(freshRealLocationForDegrade)
+        newSession.setDistantReferenceLocation(lastKnownRealLocation)
         self.session = newSession
         snapshot.isRunning = true
         newSession.start(configuration: config, mfiSigner: mfiSigner)
@@ -2801,6 +2835,7 @@ public final class RelocViewModel: ObservableObject {
             isLocationRefreshGuideActive = false
             LocationRefreshPresenter.shared.teardown()
         }
+        LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
         store.saveInterruptedSession(nil)
         interruptedSession = nil
         if wasRouteSession {
@@ -2823,6 +2858,7 @@ public final class RelocViewModel: ObservableObject {
             isRestoreRefreshGuideActive = false
             LocationRefreshPresenter.shared.teardown()
         }
+        LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
     }
 
     private func beginRealLocationRecovery() {
@@ -2874,13 +2910,15 @@ public final class RelocViewModel: ObservableObject {
             if status == .denied || status == .restricted {
                 locationStopDebounceTask?.cancel()
                 locationStopDebounceTask = nil
-                if !locationRefreshSawDisabled {
+                if !locationRefreshSawDisabled || locationRefreshRecoveryTriggered {
                     locationRefreshSawDisabled = true
+                    locationRefreshRecoveryTriggered = false
                     startLocationRefreshCountdown()
                 }
             } else if locationRefreshSawDisabled,
-                      (prev == .denied || prev == .restricted),
+                      !locationRefreshRecoveryTriggered,
                       (status == .authorizedAlways || status == .authorizedWhenInUse) {
+                locationRefreshRecoveryTriggered = true
                 refreshCountdownTask?.cancel()
                 refreshCountdownTask = nil
                 LocationRefreshPresenter.shared.updateLocationRefresh(
@@ -2888,6 +2926,7 @@ public final class RelocViewModel: ObservableObject {
                     headline: L10n.tr("pip.step3.reopened.headline"),
                     subtitle: L10n.tr("pip.step3.reopened.subtitle")
                 )
+                keepAlive.refreshAfterLocationToggle(force: true)
                 session?.triggerFastBurst(seconds: 25.0)
                 schedulePostRefreshRecoveryWatchdog()
             }
@@ -2925,7 +2964,11 @@ public final class RelocViewModel: ObservableObject {
         isRestoreRefreshGuideActive = true
         isRestoringRealLocation = true
         lastRestoreAuthStatus = coreLocation.authorizationStatus
-        LocationRefreshPresenter.shared.startLocationRefreshGuide(countdownSeconds: 7, isDistant: false)
+        let started = LocationRefreshPresenter.shared.startLocationRefreshGuide(countdownSeconds: 7, isDistant: false)
+        guard started else {
+            isRestoreRefreshGuideActive = false
+            return
+        }
         LocationRefreshPresenter.shared.updateLocationRefresh(
             step: 1,
             headline: L10n.tr("pip.step1.headline"),
@@ -2980,6 +3023,7 @@ public final class RelocViewModel: ObservableObject {
         locationStopDebounceTask?.cancel()
         locationStopDebounceTask = nil
         locationRefreshSawDisabled = false
+        locationRefreshRecoveryTriggered = false
     }
 
     private func canTriggerAutoReconnect() -> Bool {
@@ -2994,8 +3038,15 @@ public final class RelocViewModel: ObservableObject {
         coreLocation.setExternalFeedActive(true)
         // Activate navigation-grade CoreLocation right AFTER iAP2 auth succeeds so `locationd`
         // immediately pairs this fresh request with our authenticated external MFi GPS accessory.
-        keepAlive.activateLocationSubscription(forceRestart: forceRestartLocation)
+        let effectiveForceRestart = isLocationRefreshGuideActive ? false : forceRestartLocation
+        keepAlive.activateLocationSubscription(forceRestart: effectiveForceRestart)
         updateInjectionPhase()
+
+        if isLocationRefreshGuideActive {
+            subscriptionPulseTask?.cancel()
+            subscriptionPulseTask = nil
+            return
+        }
 
         // Escalating wake-up strategy if `locationd` doesn't dispatch 0xFFFA promptly:
         // 1–2: non-destructive accuracy-tier nudge (avoids dropping active consumers to 0)
@@ -3055,7 +3106,10 @@ public final class RelocViewModel: ObservableObject {
                     subtitle: L10n.tr("pip.step3.subscribed.subtitle")
                 )
                 session?.triggerFastBurst(seconds: 25.0)
-                schedulePostRefreshRecoveryWatchdog()
+                if !locationRefreshRecoveryTriggered {
+                    locationRefreshRecoveryTriggered = true
+                    schedulePostRefreshRecoveryWatchdog()
+                }
             }
             return
         }
@@ -3082,6 +3136,7 @@ public final class RelocViewModel: ObservableObject {
                       self.snapshot.isRunning,
                       self.snapshot.activeSentences.isEmpty else { return }
                 self.locationRefreshSawDisabled = true
+                self.locationRefreshRecoveryTriggered = false
                 self.startLocationRefreshCountdown()
             }
             return
@@ -3151,8 +3206,10 @@ public final class RelocViewModel: ObservableObject {
     private func evaluateCoreLocationConfirmation(_ telemetry: LiveLocationTelemetry?) {
         if let telemetry, telemetry.isProducedByAccessory == false {
             let real = TargetLocation(latitude: telemetry.latitude, longitude: telemetry.longitude, altitude: telemetry.altitude)
+            freshRealLocationForDegrade = real
             lastKnownRealLocation = real
             session?.setFallbackRealLocation(real)
+            session?.setDistantReferenceLocation(real)
             let shouldPersist: Bool
             if let prev = lastPersistedRealLocation {
                 shouldPersist = RouteGeometry.distanceMeters(
@@ -3180,6 +3237,7 @@ public final class RelocViewModel: ObservableObject {
                 needsRestoreLocationRefresh = false
                 realLocationRestoredNotice = true
                 coreLocation.stop()
+                LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
                 RelocTheme.hapticSuccess()
                 appendEvent(ProtocolEvent(
                     name: "real_location_restored",
@@ -3318,6 +3376,7 @@ public final class RelocViewModel: ObservableObject {
                 lockWatchdogTask?.cancel()
                 lockWatchdogTask = nil
                 keepAlive.endTransientBackgroundBridge()
+                LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
                 RelocTheme.hapticSuccess()
                 appendEvent(ProtocolEvent(
                     name: "accessory_location_confirmed",
@@ -3344,7 +3403,7 @@ public final class RelocViewModel: ObservableObject {
                     detail: String(format: "{\"event\":\"accessory_lock_lost\",\"reason\":\"%@\",\"distance_m\":%.1f,\"vert_acc_m\":%.1f}", reason, distance, telemetry.verticalAccuracy),
                     isError: isDeadReckoningFrozen
                 ))
-                session?.triggerFastBurst(seconds: 15.0)
+                session?.triggerFastBurst(seconds: 20.0)
                 keepAlive.nudgeLocationSubscription()
                 if isDeadReckoningFrozen {
                     needsLocationServiceRefresh = true
@@ -3397,9 +3456,22 @@ public final class RelocViewModel: ObservableObject {
         keepAlive.beginTransientBackgroundBridge(reason: "Reloc.LocationRefresh")
         isLocationRefreshGuideActive = true
         locationRefreshSawDisabled = false
+        locationRefreshRecoveryTriggered = false
         locationRefreshRetryCount = 0
         lastRestoreAuthStatus = coreLocation.authorizationStatus
-        LocationRefreshPresenter.shared.startLocationRefreshGuide(countdownSeconds: countdown, isDistant: distant)
+        let started = LocationRefreshPresenter.shared.startLocationRefreshGuide(countdownSeconds: countdown, isDistant: distant)
+        guard started else {
+            isLocationRefreshGuideActive = false
+            keepAlive.endTransientBackgroundBridge()
+            if !isAccessoryLocationConfirmed {
+                if snapshot.activeSentences.isEmpty {
+                    handleSessionAuthenticated(forceRestartLocation: false)
+                } else {
+                    scheduleLockWatchdog()
+                }
+            }
+            return
+        }
         session?.triggerFastBurst(seconds: max(60.0, Double(countdown) + 40.0))
         guard !skipAutoSettingsJump else { return }
         // Wait briefly for PiP to enter smoothly before switching to Settings (prevents stutter).
@@ -3415,18 +3487,22 @@ public final class RelocViewModel: ObservableObject {
         isLocationRefreshGuideActive = false
         isRestoreRefreshGuideActive = false
         locationRefreshSawDisabled = false
+        locationRefreshRecoveryTriggered = false
         refreshCountdownTask?.cancel()
         refreshCountdownTask = nil
         postRefreshRecoveryTask?.cancel()
         postRefreshRecoveryTask = nil
         if wasInjectionGuide && snapshot.isRunning {
-            keepAlive.endTransientBackgroundBridge()
             if !isAccessoryLocationConfirmed {
+                LocationRefreshPresenter.shared.extendPostCloseAudioGrace(seconds: 15.0)
                 if snapshot.activeSentences.isEmpty {
                     handleSessionAuthenticated(forceRestartLocation: false)
                 } else {
                     scheduleLockWatchdog()
                 }
+            } else {
+                keepAlive.endTransientBackgroundBridge()
+                LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
             }
         }
         if wasRestoreGuide && !snapshot.isRunning {
@@ -3435,17 +3511,18 @@ public final class RelocViewModel: ObservableObject {
             isRestoringRealLocation = false
             needsRestoreLocationRefresh = false
             coreLocation.stop()
+            LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
         }
     }
 
     /// Actively monitors lock acquisition after the user re-enables Location Services inside the PiP guide.
-    /// Wakes stalled 0xFFFA subscriptions after long 18–30s OFF windows, nudges CoreLocation, and allows
-    /// an immediate in-place longer retry if distant cache still resisted the first toggle.
+    /// Wakes stalled 0xFFFA subscriptions rapidly (0.55s nudge / 1.15s soft-reconnect) to beat Wi-Fi/Cell
+    /// anchoring, reinforces 5 Hz acquisition, and prompts a deeper 25–30s retry in-place if needed.
     private func schedulePostRefreshRecoveryWatchdog() {
         postRefreshRecoveryTask?.cancel()
         postRefreshRecoveryTask = Task { @MainActor [weak self] in
-            // 2.5s: if 0xFFFA hasn't returned yet after a long Location Services OFF window, wake it.
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            // T_on + 0.55s: if 0xFFFA hasn't returned yet, immediately nudge CoreLocation.
+            try? await Task.sleep(nanoseconds: 550_000_000)
             guard !Task.isCancelled, let self, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
             if self.isAccessoryLocationConfirmed { return }
             if self.snapshot.activeSentences.isEmpty {
@@ -3453,19 +3530,11 @@ public final class RelocViewModel: ObservableObject {
                     name: "post_refresh_wake_subscription",
                     detail: "{\"event\":\"post_refresh_wake_subscription\"}"
                 ))
-                self.keepAlive.refreshAfterLocationToggle()
                 self.keepAlive.nudgeLocationSubscription()
             }
 
-            // 4.5s: if subscribed but still unconfirmed, reinforce fast burst + non-destructive nudge.
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
-            if self.isAccessoryLocationConfirmed { return }
-            self.session?.triggerFastBurst(seconds: 20.0)
-            self.keepAlive.nudgeLocationSubscription()
-
-            // 7.0s: if 0xFFFA is STILL missing, soft-reconnect the virtual iAP2 link.
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            // T_on + 1.15s: if 0xFFFA is still empty, fast soft-reconnect (0.08s) + nudge.
+            try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
             if self.isAccessoryLocationConfirmed { return }
             if self.snapshot.activeSentences.isEmpty {
@@ -3475,18 +3544,22 @@ public final class RelocViewModel: ObservableObject {
                 ))
                 self.session?.requestLinkReconnect(reason: "post_refresh_sub_timeout")
                 self.keepAlive.nudgeLocationSubscription()
-            } else {
-                self.session?.triggerFastBurst(seconds: 15.0)
-                self.keepAlive.nudgeLocationSubscription()
             }
 
-            // 12.0s: if STILL unconfirmed (common on >100 km jumps or when Control Center Wi-Fi is still on),
-            // unlock immediate in-place retry with a deeper 25–30s countdown right inside Settings!
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            // T_on + 2.8s: if still unconfirmed, reinforce 5 Hz high-authority burst + nudge.
+            try? await Task.sleep(nanoseconds: 1_650_000_000)
+            guard !Task.isCancelled, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
+            if self.isAccessoryLocationConfirmed { return }
+            self.session?.triggerFastBurst(seconds: 20.0)
+            self.keepAlive.nudgeLocationSubscription()
+
+            // T_on + 10.5s: if STILL unconfirmed, reset recovery state and prompt a deeper 25–30s retry in PiP.
+            try? await Task.sleep(nanoseconds: 7_700_000_000)
             guard !Task.isCancelled, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
             if self.isAccessoryLocationConfirmed { return }
             self.locationRefreshRetryCount += 1
             self.locationRefreshSawDisabled = false
+            self.locationRefreshRecoveryTriggered = false
             self.needsLocationServiceRefresh = true
             let nextSecs = min(30, max(self.effectiveRefreshCountdownSeconds, 25))
             LocationRefreshPresenter.shared.updateLocationRefresh(
@@ -3523,16 +3596,42 @@ public final class RelocViewModel: ObservableObject {
         let countdownTotal = max(5, min(30, rawCountdown))
         refreshCountdownTask = Task { @MainActor [weak self] in
             for remaining in stride(from: countdownTotal, through: 1, by: -1) {
-                guard !Task.isCancelled, let self, self.isLocationRefreshGuideActive else { return }
+                guard !Task.isCancelled, let self, self.isLocationRefreshGuideActive, self.snapshot.isRunning else { return }
                 LocationRefreshPresenter.shared.updateLocationRefresh(
                     step: 2,
                     headline: L10n.tr("pip.step2.headline"),
                     subtitle: L10n.tr("pip.step2.subtitle"),
                     countdown: remaining
                 )
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if remaining <= 2 {
+                    for subStep in 0..<3 {
+                        let sleepNs: UInt64 = subStep < 2 ? 350_000_000 : 300_000_000
+                        try? await Task.sleep(nanoseconds: sleepNs)
+                        guard !Task.isCancelled, self.isLocationRefreshGuideActive, self.snapshot.isRunning else { return }
+                        let polled = self.keepAlive.authorizationStatus
+                        if polled == .authorizedAlways || polled == .authorizedWhenInUse {
+                            self.coreLocation.syncAuthorization(status: polled, accuracy: self.keepAlive.accuracyAuthorization)
+                            if self.locationAuthorizationStatus != polled {
+                                self.locationAuthorizationStatus = polled
+                            }
+                            self.handleCoreLocationAuthChangeForRestore(polled)
+                            return
+                        }
+                    }
+                } else {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
             }
-            guard !Task.isCancelled, let self, self.isLocationRefreshGuideActive else { return }
+            guard !Task.isCancelled, let self, self.isLocationRefreshGuideActive, self.snapshot.isRunning else { return }
+            let immediateStatus = self.keepAlive.authorizationStatus
+            if immediateStatus == .authorizedAlways || immediateStatus == .authorizedWhenInUse {
+                self.coreLocation.syncAuthorization(status: immediateStatus, accuracy: self.keepAlive.accuracyAuthorization)
+                if self.locationAuthorizationStatus != immediateStatus {
+                    self.locationAuthorizationStatus = immediateStatus
+                }
+                self.handleCoreLocationAuthChangeForRestore(immediateStatus)
+                return
+            }
             RelocTheme.hapticMedium()
             LocationRefreshPresenter.shared.updateLocationRefresh(
                 step: 3,
@@ -3540,6 +3639,27 @@ public final class RelocViewModel: ObservableObject {
                 subtitle: L10n.tr("pip.step3.enable.subtitle"),
                 countdown: 0
             )
+            let waitDeadline = ProcessInfo.processInfo.systemUptime + 30.0
+            while !Task.isCancelled,
+                  self.isLocationRefreshGuideActive,
+                  self.snapshot.isRunning,
+                  !self.locationRefreshRecoveryTriggered,
+                  ProcessInfo.processInfo.systemUptime < waitDeadline {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard !Task.isCancelled,
+                      self.isLocationRefreshGuideActive,
+                      self.snapshot.isRunning,
+                      !self.locationRefreshRecoveryTriggered else { return }
+                let polled = self.keepAlive.authorizationStatus
+                if polled == .authorizedAlways || polled == .authorizedWhenInUse {
+                    self.coreLocation.syncAuthorization(status: polled, accuracy: self.keepAlive.accuracyAuthorization)
+                    if self.locationAuthorizationStatus != polled {
+                        self.locationAuthorizationStatus = polled
+                    }
+                    self.handleCoreLocationAuthChangeForRestore(polled)
+                    return
+                }
+            }
         }
     }
 
@@ -3589,6 +3709,7 @@ public final class RelocViewModel: ObservableObject {
         if wasInjectionGuide || wasRestoreGuide || LocationRefreshPresenter.shared.isActive {
             LocationRefreshPresenter.shared.teardown()
             handleRefreshGuideClosed()
+            LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
             if wasInjectionGuide && snapshot.isRunning && !isAccessoryLocationConfirmed {
                 needsLocationServiceRefresh = true
             }
@@ -3941,6 +4062,7 @@ public final class RelocViewModel: ObservableObject {
             isRestoreRefreshGuideActive = false
             LocationRefreshPresenter.shared.teardown()
         }
+        LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
         let activeSession = session
         session = nil
         pendingBackgroundSnapshot = nil

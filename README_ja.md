@@ -42,8 +42,8 @@
 | **固定位置シミュレーション** | 地図タップ選択、表示範囲内のリアルタイム検索候補（Apple `MKLocalSearch` + OpenStreetMap Nominatim フォールバック）、WGS-84 / GCJ-02 座標・標高の手動入力、実際の地形標高の自動取得、多段逆ジオコーディング、実位置との距離計測および 15 km 超の遠距離警告、実行中のターゲット位置ホット更新 |
 | **ルートシミュレーション** | **道路ルート作成**（複数経由地の道路スナップ、長押しドラッグで微調整）、**手描きルート**（1本指でトラック／公園周回を描画し始点付近で自動ループ閉合）、**GPX インポート／エクスポート**（GPX 1.0/1.1）に対応。**途中地点からの開始**（スライダーで任意位置から出発）、歩行／ランニング／自転車／車の4プリセット、リアルタイム速度調整と **ペース（min/km）表示**、自然なペース変動とカーブ減速、任意の **信号待ち／小休止シミュレーション**、単発／往復／ループおよび **目標距離・目標周回数での自動停止** を搭載 |
 | **仮想ジョイスティック** | 独立した **360° フローティング仮想ジョイスティック** による自由移動モード。リアルタイムの方向操作、4段階クイック速度と自由変速、**方位ロック自動クルーズ**（バックグラウンドでも固定方位へ定速移動）に対応 |
-| **マルチマップ・座標補正** | デフォルトはネイティブ **Apple マップ（MapKit）** で、中国本土ポリゴンによる高精度 GCJ-02 ↔ WGS-84 双方向補正を内蔵（香港・マカオ・台湾および海外はオフセットゼロ）。さらに API キー不要の純粋 WGS-84 タイル地図（**Esri 世界地図 / OpenStreetMap / 衛星写真**）を内蔵。±0.6 m の自然な微小ゆらぎ、Dynamic Island／ステータスバー表示のオン／オフ切替に対応 |
-| **ローカル直結・戻し防止** | ローカル仮想アクセサリ切断時の自動指数バックオフ再接続、**位置情報サービスをワンタップ更新（PiP カウントダウン：自動 7秒/18秒 または 7/15/30秒）**、Surge / Shadowrocket / Loon / Clash / Quantumult X 向けの安全な戻し防止プロキシルール（`gs-loc` のみ遮断し Apple マップと検索を維持）を内蔵 |
+| **マルチマップ・座標補正** | デフォルトはネイティブ **Apple マップ（MapKit）** で、中国本土ポリゴンによる高精度 GCJ-02 ↔ WGS-84 双方向補正を内蔵（香港・マカオ・台湾および海外はオフセットゼロ）。さらに API キー不要の純粋 WGS-84 タイル地図（**Esri 世界地図 / OpenStreetMap / 衛星写真**）を内蔵。±0.3 m の滑らかな微小ゆらぎ、Dynamic Island／ステータスバー表示のオン／オフ切替に対応 |
+| **ローカル直結・戻し防止** | ローカル仮想アクセサリ切断時の自動指数バックオフ再接続、**位置情報サービスをワンタップ更新（PiP カウントダウン：自動 7秒/18秒 または 7/15/30秒）**、Surge / Shadowrocket / Loon / Clash / Quantumult X 向けの安全な戻し防止プロキシルール（Apple `gs-loc` と AutoNavi `bluedot` 検証のみ遮断し地図と検索を維持）を内蔵 |
 | **長時間バックグラウンド維持** | 純粋なネイティブ位置情報バックグラウンドモード（無音音声再生の競合・余分な電力消費なし）、イベント駆動の低ウェイクアップループ、単調クロックによる時刻補正耐性、一時切断や意図しない購読解除からの自動復旧 |
 | **ショートカット・自動化** | 4つのネイティブ **Apple ショートカット（App Intents）**：**仮想位置情報を開始**、**保存済みルートを開始**、**座標を指定して位置を開始**（WGS-84 / GCJ-02 対応）、**仮想位置情報を停止**（いずれも PiP ガイド表示のオン／オフ対応）。`reloc://start`、`reloc://route`、`reloc://favorite`、`reloc://stop` URL スキームにも対応 |
 | **データ管理・診断** | お気に入りの **グループタグ・キーワード検索・完全編集（座標／標高／メモ）**、お気に入り＋ルート一括の **JSON バックアップ／移行および重複排除マージインポート**、6言語切替（日・英・簡体中・繁体中・韓・アラビア語 RTL 完全対応）、リアルタイム `CoreLocation` 診断パネルとプロトコルログを内蔵 |
@@ -85,44 +85,47 @@
 
 > プロトコルログのハンドシェイクや ACK は仮想アクセサリ通信路への送信完了のみを示します。実際にシステム側へ反映されたかは、ホーム状態または **「診断」** タブの `CoreLocation` 実測座標と `isProducedByAccessory` フラグで確認してください。
 >
-> **遠距離利用時の注意（>15 km）**：現在地から 15 km 以内であれば Wi-Fi・モバイル通信オンのまま安定して動作します。15 km を超える県外・海外の座標やルートをシミュレートする場合は、下の **[遠距離戻し防止プロキシルール](#遠距離戻し防止プロキシルール)**（`gs-loc` のみ遮断、通信維持）を設定するか、機内モードをオンにしたうえで「設定 → Wi-Fi」から Wi-Fi を完全にオフにして、`CLNmeaScreener` による現在地への引き戻しを防いでください。
+> **遠距離利用時の注意（>15 km）**：現在地から 15 km 以内であれば Wi-Fi・モバイル通信オンのまま安定して動作します。15 km を超える県外・海外の座標やルートをシミュレートする場合は、下の **[遠距離戻し防止プロキシルール](#遠距離戻し防止プロキシルール)**（Apple `gs-loc` と AutoNavi `bluedot` のみ遮断、通信維持）を設定するか、機内モードをオンにしたうえで「設定 → Wi-Fi」から Wi-Fi を完全にオフにして、`CLNmeaScreener` による現在地への引き戻しを防いでください。
 
 ---
 
 ## 遠距離戻し防止プロキシルール
 
-現在地から **15 km 以上** 離れた座標（都市間・国境越え）をシミュレートすると、iOS の `locationd` が `gs-loc.apple.com` および `gs-loc-cn.apple.com` へ周辺の Wi-Fi・基地局情報を照会し、`CLNmeaScreener` による NMEA 拒否・推測航法の停止・実位置への引き戻しが発生する場合があります。
+現在地から **15 km 以上** 離れた座標（都市間・国境越え）をシミュレートすると、iOS の `locationd` や一部地図 SDK が Apple の `gs-loc` および AutoNavi（高徳）の `bluedot` ネットワーク測位検証ドメインへ周辺の Wi-Fi・基地局情報を照会し、`CLNmeaScreener` による NMEA 拒否・推測航法の停止・実位置への引き戻しが発生する場合があります。
 
-プロキシアプリでこの2つの検証ドメインだけを `REJECT` することで、**機内モードにせず通常どおりインターネット接続を保ったまま** 遠距離・長時間セッションの安定性を大幅に向上できます。アプリ内の **「設定 → 遠距離戻し防止プロキシルール」**（またはホーム画面の >15 km 警告バー右側のボタン）からワンタップでコピー・モジュール書き出しが可能です。手動で追加する場合は以下のルールを使用してください：
+プロキシアプリで以下 3 つの厳密なルールのみを `REJECT` することで、**機内モードにせず通常どおりインターネット接続を保ったまま** 遠距離・長時間セッションの安定性を大幅に向上できます。アプリ内の **「設定 → 遠距離戻し防止プロキシルール」**（またはホーム画面の >15 km 警告バー右側のボタン）からワンタップでコピー・モジュール書き出しが可能です。手動で追加する場合は以下のルールを使用してください：
 
 **Surge（`.sgmodule`）/ Shadowrocket（`.module`）/ Loon（`.plugin`）**
 
 ```ini
 #!name=Reloc Anti-Snapback
-#!desc=Block Apple Wi-Fi/Cell location verification domains (gs-loc) to stabilize long-distance virtual GPS without breaking Apple Maps.
+#!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
 
 [Rule]
-DOMAIN,gs-loc.apple.com,REJECT
-DOMAIN,gs-loc-cn.apple.com,REJECT
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
 ```
 
-**Clash / Stash / Mihomo**
+**Clash (Mihomo) / Stash**
 
 ```yaml
 rules:
-  - DOMAIN,gs-loc.apple.com,REJECT
-  - DOMAIN,gs-loc-cn.apple.com,REJECT
+  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
 ```
 
 **Quantumult X**
 
 ```ini
 [filter_local]
-host, gs-loc.apple.com, reject
-host, gs-loc-cn.apple.com, reject
+host-wildcard, *gs-loc*apple*, reject
+host-suffix, bluedot.is.autonavi.com, reject
+host-suffix, bluedot.is.autonavi.com.gds.alibabadns.com, reject
 ```
 
-> **重要**：遮断するのは `gs-loc.apple.com` と `gs-loc-cn.apple.com` のみにしてください。`ls.apple.com` をワイルドカード遮断すると、Apple マップの地図表示・検索・ルート案内が機能しなくなります。ルール有効化後、一度「位置情報サービスをワンタップ更新」を実行して古いキャッシュを消去すると最も効果的です。
+> **重要**：上記 3 ルールは `apple` + `gs-loc` の複合一致と AutoNavi `bluedot` サフィックスのみを厳密に遮断します。`ls.apple.com` や `autonavi.com` 全体の遮断、または `apple` を伴わない単独 `gs-loc` の遮断は地図表示・検索・経路案内に影響するため避けてください。ルール有効化後、一度「位置情報サービスをワンタップ更新」を実行して古いキャッシュを消去すると最も効果的です。
 
 ---
 
@@ -158,29 +161,24 @@ Reloc は 5 つのネイティブ **Apple ショートカット（App Intents）
 - `Reloc/Resources/MFi/certificate.p7b`
 - `Reloc/Resources/MFi/identity.pk8`
 
-### 2. プロジェクト生成とビルド
+### 2. 未署名 Release IPA のワンコマンドビルド（推奨）
+
+ビルド時に MFi-v3 認証情報を自動検証して暗号化 Vault としてバイナリへ埋め込み（生の `.p7b`/`.pk8` は `.app`/`.ipa` に同梱しません）、Release 構成で全シンボル剥離と漏洩チェックを自動実行します：
+
+```bash
+./scripts/build_release.sh
+```
+
+認証情報検証、`xcodegen generate`、Release ビルド、漏洩・シンボル監査を一括実行し、バージョン付き `build/Reloc-v<Version>.ipa` を生成します（認証情報なしの CI ビルド検証のみ `ALLOW_EMPTY_MFI_VAULT=1 ./scripts/build_release.sh` を使用可能）。
+
+### 3. Xcode で直接ビルド（任意）
 
 ```bash
 xcodegen generate
-
-xcodebuild build \
-  -project Reloc.xcodeproj \
-  -scheme Reloc \
-  -configuration Release \
-  -sdk iphoneos \
-  -derivedDataPath build/DerivedData \
-  CODE_SIGNING_ALLOWED=NO
+open Reloc.xcodeproj
 ```
 
-### 3. 未署名 IPA のパッケージ化（任意）
-
-```bash
-rm -rf build/Payload && mkdir -p build/Payload
-ditto build/DerivedData/Build/Products/Release-iphoneos/Reloc.app build/Payload/Reloc.app
-(cd build && zip -qr Reloc.ipa Payload)
-```
-
-Xcode でご自身の署名を設定して直接インストールするか、生成された `build/Reloc.ipa` を署名してインストールしてください。Bundle ID は `dev.reloc.ios`、表示名は `Reloc` です。
+Xcode でご自身の署名を設定して直接インストールするか（`Debug` ビルドは認証情報なしでもコンパイル可能）、生成された `build/Reloc-v<Version>.ipa` を署名してインストールしてください。Bundle ID は `dev.reloc.ios`、表示名は `Reloc` です。
 
 ---
 
@@ -217,7 +215,7 @@ iAP2 ハンドシェイクと NMEA ACK はデータがローカル仮想アク�
    - **15 km 以内の近距離ルート**：Wi-Fi・モバイル通信オンのまま滑らかに移動可能。
    - **15 km を超える遠距離ルート**：周辺 Wi-Fi や基地局との距離乖離が大きいと後続ポイントが `CLNmeaScreener` に拒否され、`@ClxADL` 推測航法で停止または実位置へ引き戻されます（その間 Reloc は自動で一時停止し再ロックを待機します）。
 
-**対処法**：実位置から **15 km 超** の連続ルートでは、**[遠距離戻し防止プロキシルール](#遠距離戻し防止プロキシルール)**（Surge / Shadowrocket / Loon / Clash / Quantumult X で `gs-loc.apple.com` と `gs-loc-cn.apple.com` を `REJECT`、通信維持可）を有効にするか、**機内モード**をオンにし「設定 → Wi-Fi」で Wi-Fi を完全にオフにしてください（コントロールセンターでオフにしてもバックグラウンドスキャンは継続します）。
+**対処法**：実位置から **15 km 超** の連続ルートでは、**[遠距離戻し防止プロキシルール](#遠距離戻し防止プロキシルール)**（Surge / Shadowrocket / Loon / Clash / Quantumult X で Apple `gs-loc` と AutoNavi `bluedot` の検証ドメインを `REJECT`、通信維持可）を有効にするか、**機内モード**をオンにし「設定 → Wi-Fi」で Wi-Fi を完全にオフにしてください（コントロールセンターでオフにしてもバックグラウンドスキャンは継続します）。
 </details>
 
 <details>
@@ -241,9 +239,9 @@ Reloc の仮想アクセサリ通信路はアプリプロセス内で動作す�
 **安定稼働を延ばすコツ**：
 
 - iOS 設定で Reloc の位置情報権限を **「常に」**、**「正確な位置情報」** をオンにする；
-- 15 km 超の長時間稼働では **[遠距離戻し防止プロキシルール](#遠距離戻し防止プロキシルール)**（`gs-loc.apple.com` / `gs-loc-cn.apple.com` 遮断）を有効にする；
+- 15 km 超の長時間稼働では **[遠距離戻し防止プロキシルール](#遠距離戻し防止プロキシルール)**（Apple `gs-loc` と AutoNavi `bluedot` 検証ドメインを遮断）を有効にする；
 - **低電力モード**をオフにし、メモリ消費の大きいアプリへの切替を控える；
-- 設定で **「微小ゆらぎ（±0.6m GPSドリフト）」** をオンにし、NMEA 送信間隔を **2.0〜3.0 秒** 程度に広げて CPU ウェイクアップと消費電力を抑える；
+- 設定で **「微小ゆらぎ（±0.3m GPSドリフト）」** をオンにし、NMEA 送信間隔を **2.0〜3.0 秒** 程度に広げて CPU ウェイクアップと消費電力を抑える；
 - もしシステムに終了されてしまった場合は、Reloc を再度開いてホームの **「再開」** をタップすれば直前の位置をワンタップで復帰できます。
 </details>
 

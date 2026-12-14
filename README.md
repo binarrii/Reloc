@@ -42,8 +42,8 @@
 | **定格定位** | 地图点击选点、视野内实时搜索联想（Apple `MKLocalSearch` + OpenStreetMap Nominatim 兜底）、手动输入 WGS-84 / GCJ-02 坐标与海拔、自动查询真实地形海拔、多级反地理编码兜底、选点距真实位置测距与 >15 km 远距离预警、运行中浏览并热更新目标位置 |
 | **轨迹模拟** | 支持 **贴路规划**（多途经点沿路规划、长按拖动途经点微调）、**手绘轨迹**（单指描画操场跑道/公园环线，靠近起点自动平滑闭合）与 **GPX 导入/导出**（GPX 1.0/1.1），支持 **中段起跑**（拖动起跑进度条从路线任意位置出发）；内置步行/跑步/骑行/驾车 4 档预设、实时调速与 **配速（min/km）显示**、拟真配速波动与转弯减速、可选 **模拟红绿灯/短暂停顿**；支持单次/折返/闭合循环及 **目标里程 / 目标圈数自动停止** |
 | **虚拟摇杆** | 独立 **360° 悬浮虚拟摇杆** 自由漫游模式，支持实时推杆转向、4 档快捷速度与自由调速，支持 **锁定航向自动巡航**（后台持续按锁定方向匀速行进） |
-| **多源地图与纠偏** | 默认使用 **Apple 地图（MapKit 原生）** 并内置精确中国大陆多边形 GCJ-02 ↔ WGS-84 双向纠偏（港澳台与海外零偏移）；同时内置免 API Key 的 **全球街道图（Esri） / OpenStreetMap / 全球卫星图** 纯原生 WGS-84 瓦片地图；可选 ±0.6 m 自然微漂移与关闭灵动岛后台提示 |
-| **本机直连与防回弹** | 本机虚拟外设通道断线自动退避重连；提供 **一键刷新定位服务（画中画悬浮倒计时，支持自动 7s/18s 或自定义 7s/15s/30s）**；内置 Surge / Shadowrocket / Loon / Clash 安全防回弹代理规则（仅屏蔽 `gs-loc`，保留 Apple 地图与搜索） |
+| **多源地图与纠偏** | 默认使用 **Apple 地图（MapKit 原生）** 并内置精确中国大陆多边形 GCJ-02 ↔ WGS-84 双向纠偏（港澳台与海外零偏移）；同时内置免 API Key 的 **全球街道图（Esri） / OpenStreetMap / 全球卫星图** 纯原生 WGS-84 瓦片地图；可选 ±0.3 m 平滑自然微漂移与关闭灵动岛后台提示 |
+| **本机直连与防回弹** | 本机虚拟外设通道断线自动退避重连；提供 **一键刷新定位服务（画中画悬浮倒计时，支持自动 7s/18s 或自定义 7s/15s/30s）**；内置 Surge / Shadowrocket / Loon / Clash 安全防回弹代理规则（仅屏蔽 Apple `gs-loc` 与高德 `bluedot` 校验，保留地图与搜索） |
 | **长时后台保活** | 纯原生定位后台运行（无静默音频冲突与额外功耗）、事件驱动低唤醒循环、单调时钟防校时卡死、瞬态断线与意外退订自动退避自愈 |
 | **快捷指令与自动化** | 提供原生 Apple 快捷指令：**开始虚拟定位**、**开始收藏路线**、**指定坐标定位**（支持 WGS-84/GCJ-02）与 **关闭虚拟定位**（均支持开关画中画浮窗）；同时支持 `reloc://start`、`reloc://route`、`reloc://favorite`、`reloc://stop` URL Scheme |
 | **数据与实测** | 收藏夹支持 **分组标签、关键词搜索与完整编辑（坐标/海拔/备注）**；支持收藏与路线 **JSON 整库备份/迁移与去重合并导入**；内置简中、繁中、英、日、韩、阿 6 语切换（含阿拉伯语 RTL 适配）；内置 `CoreLocation` 实测面板与协议日志 |
@@ -85,44 +85,47 @@
 
 > 协议握手与数据 ACK 仅代表报文已送达外设通道，定位是否真正生效请以首页状态或 **「实测与日志」** 页的 `CoreLocation` 实测坐标及外设来源标志为准。
 >
-> **远距离提示（>15 km）**：本地 15 km 以内定位与轨迹在正常开启 Wi-Fi 与蜂窝网络下即可持续平滑运行；如模拟距离真实位置超过 15 km 的跨城/跨国坐标或轨迹，建议配置下方 **[远距离防回弹代理规则](#远距离防回弹代理规则)**（屏蔽 `gs-loc`，无需断网），或开启飞行模式并在「设置 → 无线局域网」中彻底关闭 Wi-Fi，以避免系统 `CLNmeaScreener` 按附近 Wi-Fi/基站回弹坐标。
+> **远距离提示（>15 km）**：本地 15 km 以内定位与轨迹在正常开启 Wi-Fi 与蜂窝网络下即可持续平滑运行；如模拟距离真实位置超过 15 km 的跨城/跨国坐标或轨迹，建议配置下方 **[远距离防回弹代理规则](#远距离防回弹代理规则)**（屏蔽 Apple `gs-loc` 与高德 `bluedot` 校验，无需断网），或开启飞行模式并在「设置 → 无线局域网」中彻底关闭 Wi-Fi，以避免系统 `CLNmeaScreener` 按附近 Wi-Fi/基站回弹坐标。
 
 ---
 
 ## 远距离防回弹代理规则
 
-当模拟坐标与真实位置相距 **>15 km**（跨城 / 跨国）时，iOS `locationd` 会通过 `gs-loc.apple.com` 与 `gs-loc-cn.apple.com` 查询附近 Wi-Fi / 基站数据库以复核位置，可能导致外设定位被 `CLNmeaScreener` 拦截、航位推算冻结或回弹。
+当模拟坐标与真实位置相距 **>15 km**（跨城 / 跨国）时，iOS `locationd` 与部分地图 SDK 会通过 Apple `gs-loc` 及高德 `bluedot` 网络定位校验域名查询附近 Wi-Fi / 基站数据库以复核位置，可能导致外设定位被 `CLNmeaScreener` 拦截、航位推算冻结或回弹。
 
-通过代理工具仅拒绝（`REJECT`）这两个定位校验域名，即可在**保持正常联网、无需开启飞行模式**的前提下大幅提升远距离与长时后台会话稳定性。可在 App 内 **「设置 → 防回弹代理规则」**（或首页 >15 km 预警条右侧 **「代理规则」** 按钮）一键复制或导出模块文件，也可直接添加以下规则：
+通过代理工具仅拒绝（`REJECT`）以下 3 条精准规则，即可在**保持正常联网、无需开启飞行模式**的前提下大幅提升远距离与长时后台会话稳定性。可在 App 内 **「设置 → 防回弹代理规则」**（或首页 >15 km 预警条右侧 **「代理规则」** 按钮）一键复制或导出模块文件，也可直接添加以下规则：
 
 **Surge（`.sgmodule`）/ Shadowrocket（`.module`）/ Loon（`.plugin`）**
 
 ```ini
 #!name=Reloc Anti-Snapback
-#!desc=Block Apple Wi-Fi/Cell location verification domains (gs-loc) to stabilize long-distance virtual GPS without breaking Apple Maps.
+#!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
 
 [Rule]
-DOMAIN,gs-loc.apple.com,REJECT
-DOMAIN,gs-loc-cn.apple.com,REJECT
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
 ```
 
-**Clash / Stash / Mihomo**
+**Clash (Mihomo) / Stash**
 
 ```yaml
 rules:
-  - DOMAIN,gs-loc.apple.com,REJECT
-  - DOMAIN,gs-loc-cn.apple.com,REJECT
+  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
 ```
 
 **Quantumult X**
 
 ```ini
 [filter_local]
-host, gs-loc.apple.com, reject
-host, gs-loc-cn.apple.com, reject
+host-wildcard, *gs-loc*apple*, reject
+host-suffix, bluedot.is.autonavi.com, reject
+host-suffix, bluedot.is.autonavi.com.gds.alibabadns.com, reject
 ```
 
-> **重要提示**：仅屏蔽 `gs-loc.apple.com` 与 `gs-loc-cn.apple.com` 即可，**切勿**泛域名拦截 `ls.apple.com`，否则会导致 Apple 地图底图加载、地点搜索与沿路规划失效。启用规则后，如系统已有旧网络缓存，配合执行一次「一键刷新定位服务」效果最佳。
+> **重要提示**：以上 3 条规则仅通过 `apple` + `gs-loc` 组合条件与高德 `bluedot` 后缀精准拦截网络定位复核请求；**切勿**整段屏蔽 `ls.apple.com`、`autonavi.com` 或单独拦截 `gs-loc` 关键词，否则可能影响地图底图加载、地点搜索与沿路规划。启用规则后，如系统已有旧网络缓存，配合执行一次「一键刷新定位服务」效果最佳。
 
 ---
 
@@ -158,29 +161,24 @@ Reloc 提供 5 项 iOS 原生 **Apple 快捷指令（App Intents）**，均支�
 - `Reloc/Resources/MFi/certificate.p7b`
 - `Reloc/Resources/MFi/identity.pk8`
 
-### 2. 生成工程并构建
+### 2. 一键构建并打包未签名 Release IPA（推荐）
+
+编译阶段会自动校验 MFi-v3 凭据并以加密 Vault 形式嵌入二进制（绝不向 `.app`/`.ipa` 打包明文 `.p7b`/`.pk8`），Release 配置同时执行全符号剥离与零泄漏自检：
+
+```bash
+./scripts/build_release.sh
+```
+
+脚本会自动完成凭据校验、`xcodegen generate`、Release 编译、防泄漏与符号剥离审计，并输出带版本号的 `build/Reloc-v<Version>.ipa`（如仅做无凭据 CI 编译验证可传入 `ALLOW_EMPTY_MFI_VAULT=1 ./scripts/build_release.sh`）。
+
+### 3. 在 Xcode 中直接编译（可选）
 
 ```bash
 xcodegen generate
-
-xcodebuild build \
-  -project Reloc.xcodeproj \
-  -scheme Reloc \
-  -configuration Release \
-  -sdk iphoneos \
-  -derivedDataPath build/DerivedData \
-  CODE_SIGNING_ALLOWED=NO
+open Reloc.xcodeproj
 ```
 
-### 3. 打包未签名 IPA（可选）
-
-```bash
-rm -rf build/Payload && mkdir -p build/Payload
-ditto build/DerivedData/Build/Products/Release-iphoneos/Reloc.app build/Payload/Reloc.app
-(cd build && zip -qr Reloc.ipa Payload)
-```
-
-在 Xcode 中配置自己的签名直接安装，或对打包后的 `build/Reloc.ipa` 自行签名安装。应用 Bundle ID 为 `dev.reloc.ios`，显示名称为 `Reloc`。
+在 Xcode 中配置自己的签名直接安装（`Debug` 构建在未放入本地凭据时允许空壳编译调试），或对打包后的 `build/Reloc-v<Version>.ipa` 自行签名安装。应用 Bundle ID 为 `dev.reloc.ios`，显示名称为 `Reloc`。
 
 ---
 
@@ -217,7 +215,7 @@ iAP2 握手与 NMEA ACK 仅表示数据已成功发送至本机虚拟外设通�
    - **本地 15 km 以内轨迹**：正常开启 Wi-Fi 与蜂窝网络即可持续平滑移动；
    - **超过 15 km 的跨城 / 跨国轨迹**：一旦系统扫描到附近 Wi-Fi 或基站与模拟坐标距离过远，后续移动点位会被 `CLNmeaScreener` 拦截并退化为 `@ClxADL` 航位推算冻结或直接回弹到真实位置（此时 Reloc 会自动原地暂停等待重新锁定）。
 
-**解决方法**：模拟距离真实位置 **超过 15 km** 的连续轨迹时，推荐启用 **[远距离防回弹代理规则](#远距离防回弹代理规则)**（在 Surge / Shadowrocket / Loon / Clash / Quantumult X 中 `REJECT` `gs-loc.apple.com` 与 `gs-loc-cn.apple.com`，可保持正常联网）；或开启 **飞行模式** 并在「设置 → 无线局域网」中彻底关闭 Wi-Fi（控制中心关闭仍会扫描），即可稳定持续沿道路移动。
+**解决方法**：模拟距离真实位置 **超过 15 km** 的连续轨迹时，推荐启用 **[远距离防回弹代理规则](#远距离防回弹代理规则)**（在 Surge / Shadowrocket / Loon / Clash / Quantumult X 中 `REJECT` Apple `gs-loc` 与高德 `bluedot` 校验域名，可保持正常联网）；或开启 **飞行模式** 并在「设置 → 无线局域网」中彻底关闭 Wi-Fi（控制中心关闭仍会扫描），即可稳定持续沿道路移动。
 </details>
 
 <details>
@@ -241,7 +239,7 @@ Reloc 的本机虚拟外设通道直接运行在 App 进程内，受非越狱 iO
 **延长稳定运行时间的建议**：
 
 - 在系统设置中将 Reloc 的定位权限设为 **「始终」** 并保持 **「精确位置」** 开启；
-- 远距离（>15 km）长时挂机建议开启 **[防回弹代理规则](#远距离防回弹代理规则)**（屏蔽 `gs-loc.apple.com` 与 `gs-loc-cn.apple.com`）；
+- 远距离（>15 km）长时挂机建议开启 **[防回弹代理规则](#远距离防回弹代理规则)**（屏蔽 Apple `gs-loc` 与高德 `bluedot` 校验域名）；
 - 关闭 **低电量模式**，挂机期间尽量减少切换高内存消耗应用；
 - 在设置页开启 **「自然微漂移」**，并可将 NMEA 发送间隔适当调大至 **2.0–3.0 秒** 以降低后台 CPU 唤醒频率与功耗；
 - 若会话意外被系统回收，重新打开 Reloc 首页后可直接点击 **「恢复」** 一键续接上次定位。

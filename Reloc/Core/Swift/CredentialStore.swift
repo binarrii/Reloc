@@ -126,38 +126,43 @@ public enum ProxyRuleFormat: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Generates safe anti-snapback rules blocking only `gs-loc.apple.com` and `gs-loc-cn.apple.com`
-    /// while preserving `ls.apple.com` so MapKit, search, and road routing remain intact.
+    /// Generates safe anti-snapback rules blocking Apple's `gs-loc` (`apple` + `gs-loc` compound match)
+    /// and AutoNavi `bluedot` Wi-Fi/Cell location verification domains while preserving Apple Maps and
+    /// AutoNavi Maps tiles, search, and road routing.
     public var content: String {
         switch self {
         case .surge, .shadowrocket:
             return """
             #!name=Reloc Anti-Snapback
-            #!desc=Block Apple Wi-Fi/Cell location verification domains (gs-loc) to stabilize long-distance virtual GPS without breaking Apple Maps.
+            #!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
 
             [Rule]
-            DOMAIN,gs-loc.apple.com,REJECT
-            DOMAIN,gs-loc-cn.apple.com,REJECT
+            AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
             """
         case .loon:
             return """
             #!name=Reloc Anti-Snapback
-            #!desc=Block Apple Wi-Fi/Cell location verification domains (gs-loc) to stabilize long-distance virtual GPS without breaking Apple Maps.
+            #!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
 
             [Rule]
-            DOMAIN,gs-loc.apple.com,REJECT
-            DOMAIN,gs-loc-cn.apple.com,REJECT
+            AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
             """
         case .clash:
             return """
-            # Reloc Anti-Snapback (Safe Subset - preserves Apple Maps)
-            # Clash / Stash / Mihomo:
-            - DOMAIN,gs-loc.apple.com,REJECT
-            - DOMAIN,gs-loc-cn.apple.com,REJECT
+            # Reloc Anti-Snapback (Preserves Apple Maps & AutoNavi Maps)
+            # Clash (Mihomo) / Stash:
+            - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
+            - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
+            - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
 
             # Quantumult X:
-            host, gs-loc.apple.com, reject
-            host, gs-loc-cn.apple.com, reject
+            host-wildcard, *gs-loc*apple*, reject
+            host-suffix, bluedot.is.autonavi.com, reject
+            host-suffix, bluedot.is.autonavi.com.gds.alibabadns.com, reject
             """
         }
     }
@@ -696,16 +701,7 @@ public final class CredentialStore {
     // MARK: - Internal Bundled MFi Signer
 
     public func loadBundledMFiSigner() -> RLMFiSigner? {
-        let bundle = Bundle.main
-        guard let certURL = bundle.url(forResource: "certificate", withExtension: "p7b", subdirectory: "MFi")
-                ?? bundle.url(forResource: "certificate", withExtension: "p7b"),
-              let keyURL = bundle.url(forResource: "identity", withExtension: "pk8", subdirectory: "MFi")
-                ?? bundle.url(forResource: "identity", withExtension: "pk8"),
-              let certData = try? Data(contentsOf: certURL),
-              let keyData = try? Data(contentsOf: keyURL) else {
-            return nil
-        }
-        return try? RLMFiSigner(certificateData: certData, privateKeyData: keyData)
+        try? RLMFiSigner.embeddedSigner()
     }
 }
 

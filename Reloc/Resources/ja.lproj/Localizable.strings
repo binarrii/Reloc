@@ -45,7 +45,7 @@
 "settings.duration.seconds" = "%d秒";
 "settings.duration.hours" = "%d時間";
 "settings.gcj02" = "中国本土 GCJ-02 座標補正";
-"settings.micro_jitter" = "微小ゆらぎ（±0.6m GPSドリフト）";
+"settings.micro_jitter" = "微小ゆらぎ（±0.3m GPSドリフト）";
 "settings.dynamic_island.title" = "Dynamic Island 位置表示";
 "settings.dynamic_island.on_hint" = "バックグラウンド時にDynamic Island／ステータスバーへ表示";
 "settings.dynamic_island.off_ready" = "非表示（サイレントバックグラウンド位置情報で動作）";
@@ -403,19 +403,19 @@
 "settings.refresh_countdown.seconds" = "%d 秒";
 "route.action.reverse" = "ルートを反転";
 "settings.proxy_rules.title" = "遠距離戻し防止プロキシルール";
-"settings.proxy_rules.subtitle" = "Surge / Shadowrocket / Loon 向け安全ルール";
+"settings.proxy_rules.subtitle" = "Apple gs-loc・AutoNavi bluedot 安全遮断ルール";
 "settings.shortcuts.route_summary" = "保存済みルートを選んでルートシミュレーションを開始";
 "settings.shortcuts.coord_summary" = "任意の緯度・経度（WGS-84 / GCJ-02）で仮想位置を開始";
 
 "proxy_rules.title" = "戻し防止ルール";
 "proxy_rules.intro.title" = "遠距離ロックを安定化（15 km 超）";
-"proxy_rules.intro.body" = "Apple の gs-loc ネットワーク測位ドメインのみを遮断することで、機内モードにせず遠距離座標の巻き戻りを防ぎます。";
+"proxy_rules.intro.body" = "Apple の gs-loc および AutoNavi（高徳）bluedot ネットワーク測位検証エンドポイントのみを遮断し、機内モードにせず遠距離座標の巻き戻りを防ぎます。";
 "proxy_rules.format.header" = "ルール形式";
 "proxy_rules.format.label" = "プロキシアプリ";
 "proxy_rules.copy" = "ルールをコピー";
 "proxy_rules.copied" = "コピーしました";
 "proxy_rules.export_file" = "モジュール / プラグイン書き出し";
-"proxy_rules.warning.footer" = "gs-loc.apple.com と gs-loc-cn.apple.com のみを遮断します。ls.apple.com 全体を遮断すると Apple マップの表示・検索・経路案内が使えなくなるため避けてください。";
+"proxy_rules.warning.footer" = "apple + gs-loc の複合一致と AutoNavi bluedot サフィックスのみを厳密に遮断します。ls.apple.com や autonavi.com 全体の遮断は地図表示・検索・経路案内に影響するため避けてください。";
 
 /* お気に入り検索・グループ・編集 */
 "places.search.placeholder" = "お気に入り・グループ・ルートを検索";

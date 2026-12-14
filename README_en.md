@@ -42,8 +42,8 @@
 | **Fixed Pin Location** | Tap-to-pick on map, live viewport-scoped search suggestions (Apple `MKLocalSearch` + OpenStreetMap Nominatim fallback), manual WGS-84 / GCJ-02 coordinate & altitude entry, automatic real terrain elevation lookup, multi-tier reverse geocoding fallback, distance-from-real-GPS readout with >15 km warning, and hot-swapping target pins during an active session |
 | **Route Simulation** | Supports **Road Routing** (multi-waypoint road snapping with long-press drag adjustment), **Freehand Drawing** (single-finger track/park loop drawing with automatic smooth loop closure), and **GPX Import/Export** (GPX 1.0/1.1), plus **Mid-Route Start** (drag start progress slider to launch anywhere along a route); includes 4 presets (Walk / Run / Cycle / Drive), live speed control with **pace (`min/km`) display**, realistic pace fluctuation & corner deceleration, optional **brief traffic-light/rest stops**, Single / Round Trip / Closed Loop modes, and **auto-stop by target distance or lap count** |
 | **Virtual Joystick** | Dedicated **360° floating virtual joystick** free-roam mode with real-time steering, 4 speed presets plus continuous speed adjustment, and **heading-locked auto-cruise** (continues moving steadily in the locked direction even in the background) |
-| **Multi-Source Maps & Datum** | Defaults to native **Apple Maps (`MapKit`)** with accurate Mainland China polygon GCJ-02 ↔ WGS-84 bidirectional correction (zero shift in HK/MO/TW and overseas); includes API-key-free pure WGS-84 tile maps (**Esri Global Street / OpenStreetMap / Esri Global Satellite**); optional ±0.6 m natural micro-jitter and toggleable Dynamic Island / status bar background indicator |
-| **On-Device Channel & Anti-Snapback** | Automatic exponential-backoff reconnection on local virtual accessory disconnects; **1-Tap Refresh Location Services** (floating PiP countdown with Auto 7s/18s or custom 7s/15s/30s); built-in safe anti-snapback proxy rules for Surge / Shadowrocket / Loon / Clash / Quantumult X (blocks only `gs-loc`, keeping Apple Maps & search intact) |
+| **Multi-Source Maps & Datum** | Defaults to native **Apple Maps (`MapKit`)** with accurate Mainland China polygon GCJ-02 ↔ WGS-84 bidirectional correction (zero shift in HK/MO/TW and overseas); includes API-key-free pure WGS-84 tile maps (**Esri Global Street / OpenStreetMap / Esri Global Satellite**); optional ±0.3 m smooth natural micro-jitter and toggleable Dynamic Island / status bar background indicator |
+| **On-Device Channel & Anti-Snapback** | Automatic exponential-backoff reconnection on local virtual accessory disconnects; **1-Tap Refresh Location Services** (floating PiP countdown with Auto 7s/18s or custom 7s/15s/30s); built-in safe anti-snapback proxy rules for Surge / Shadowrocket / Loon / Clash / Quantumult X (blocks Apple `gs-loc` & AutoNavi `bluedot` verification while keeping Maps & search intact) |
 | **Long-Running Background Keep-Alive** | Pure native background location mode (no silent audio conflicts or extra power drain), event-driven low-wakeup loop, monotonic clocks immune to wall-clock adjustments, and automatic recovery from transient disconnects or unexpected unsubscriptions |
 | **Shortcuts & Automation** | 4 native iOS **Apple Shortcuts (App Intents)**: **Start Virtual Location**, **Start Saved Route**, **Start Location at Coordinates** (WGS-84 / GCJ-02), and **Stop Virtual Location** (all with optional PiP refresh guide toggle); also supports `reloc://start`, `reloc://route`, `reloc://favorite`, and `reloc://stop` URL schemes |
 | **Data & Diagnostics** | Saved places with **group tags, keyword search, and full editing (coordinates / altitude / notes)**; **JSON full-library backup/migration with deduplicated merge import**; 6 built-in UI languages (EN / zh-Hans / zh-Hant / JA / KO / AR with full RTL layout); live `CoreLocation` telemetry dashboard and protocol logs |
@@ -85,44 +85,47 @@ Common standalone, non-jailbreak iOS location tools fall into three main technic
 
 > Protocol handshake and ACK logs only confirm that packets reached the virtual accessory channel — always verify actual system adoption via the home card status or the live `CoreLocation` coordinates and `isProducedByAccessory` flag in the **Diagnostics** tab.
 >
-> **Long-Distance Notice (>15 km)**: Local pins and routes within 15 km work smoothly with normal Wi-Fi and cellular enabled. For cross-city or cross-country simulation (>15 km from your real location), configure the **[Anti-Snapback Proxy Rules](#anti-snapback-proxy-rules)** below (blocks `gs-loc` while staying online), or enable Airplane Mode and turn Wi-Fi completely OFF in **Settings → Wi-Fi** to avoid `CLNmeaScreener` Wi-Fi/cell snapback.
+> **Long-Distance Notice (>15 km)**: Local pins and routes within 15 km work smoothly with normal Wi-Fi and cellular enabled. For cross-city or cross-country simulation (>15 km from your real location), configure the **[Anti-Snapback Proxy Rules](#anti-snapback-proxy-rules)** below (blocks Apple `gs-loc` & AutoNavi `bluedot` while staying online), or enable Airplane Mode and turn Wi-Fi completely OFF in **Settings → Wi-Fi** to avoid `CLNmeaScreener` Wi-Fi/cell snapback.
 
 ---
 
 ## Anti-Snapback Proxy Rules
 
-When simulating coordinates **>15 km** away from your real position (cross-city / cross-country), iOS `locationd` queries `gs-loc.apple.com` and `gs-loc-cn.apple.com` to cross-check nearby Wi-Fi networks and cell towers, which can cause `CLNmeaScreener` to reject incoming NMEA, freeze dead reckoning, or snap back to your real location.
+When simulating coordinates **>15 km** away from your real position (cross-city / cross-country), iOS `locationd` and map SDKs query Apple's `gs-loc` and AutoNavi's `bluedot` network location verification domains to cross-check nearby Wi-Fi networks and cell towers, which can cause `CLNmeaScreener` to reject incoming NMEA, freeze dead reckoning, or snap back to your real location.
 
-Rejecting (`REJECT`) only these two location-verification domains in a proxy app significantly improves long-distance and long-running background stability **while keeping internet connectivity active without Airplane Mode**. You can copy or export ready-made module/plugin files directly inside Reloc under **Settings → Anti-Snapback Proxy Rules** (or via the **Proxy Rules** button on the >15 km warning banner), or add the rules below manually:
+Rejecting (`REJECT`) these 3 targeted rules in a proxy app significantly improves long-distance and long-running background stability **while keeping internet connectivity active without Airplane Mode**. You can copy or export ready-made module/plugin files directly inside Reloc under **Settings → Anti-Snapback Proxy Rules** (or via the **Proxy Rules** button on the >15 km warning banner), or add the rules below manually:
 
 **Surge (`.sgmodule`) / Shadowrocket (`.module`) / Loon (`.plugin`)**
 
 ```ini
 #!name=Reloc Anti-Snapback
-#!desc=Block Apple Wi-Fi/Cell location verification domains (gs-loc) to stabilize long-distance virtual GPS without breaking Apple Maps.
+#!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
 
 [Rule]
-DOMAIN,gs-loc.apple.com,REJECT
-DOMAIN,gs-loc-cn.apple.com,REJECT
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
 ```
 
-**Clash / Stash / Mihomo**
+**Clash (Mihomo) / Stash**
 
 ```yaml
 rules:
-  - DOMAIN,gs-loc.apple.com,REJECT
-  - DOMAIN,gs-loc-cn.apple.com,REJECT
+  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
 ```
 
 **Quantumult X**
 
 ```ini
 [filter_local]
-host, gs-loc.apple.com, reject
-host, gs-loc-cn.apple.com, reject
+host-wildcard, *gs-loc*apple*, reject
+host-suffix, bluedot.is.autonavi.com, reject
+host-suffix, bluedot.is.autonavi.com.gds.alibabadns.com, reject
 ```
 
-> **Important**: Block **only** `gs-loc.apple.com` and `gs-loc-cn.apple.com`. **Do NOT** wildcard-block `ls.apple.com`, or Apple Maps tiles, place search, and road routing will break. After enabling the rules, run one **1-Tap Refresh Location Services** cycle to flush any stale system cache.
+> **Important**: These 3 rules narrowly target Apple `gs-loc` (via the `apple` + `gs-loc` compound condition) and AutoNavi `bluedot` verification suffixes. **Do NOT** blanket-block `ls.apple.com`, `autonavi.com`, or standalone `gs-loc` without `apple`, or map tiles, place search, and road routing may break. After enabling the rules, run one **1-Tap Refresh Location Services** cycle to flush any stale system cache.
 
 ---
 
@@ -158,29 +161,24 @@ Obtain valid MFi-v3 credentials and place them at the following local paths (cov
 - `Reloc/Resources/MFi/certificate.p7b`
 - `Reloc/Resources/MFi/identity.pk8`
 
-### 2. Generate Project & Build
+### 2. One-Command Unsigned Release IPA Build (Recommended)
+
+During compilation, MFi-v3 credentials are validated and embedded as an encrypted compile-time vault (raw `.p7b`/`.pk8` files are never bundled into `.app`/`.ipa`), while Release builds enforce full symbol stripping and automated leakage checks:
+
+```bash
+./scripts/build_release.sh
+```
+
+The script automatically validates credentials, runs `xcodegen generate`, builds Release, audits for leaked files/symbols/strings, and packages `build/Reloc-v<Version>.ipa` (for credential-less CI smoke builds, run `ALLOW_EMPTY_MFI_VAULT=1 ./scripts/build_release.sh`).
+
+### 3. Build Directly in Xcode (Optional)
 
 ```bash
 xcodegen generate
-
-xcodebuild build \
-  -project Reloc.xcodeproj \
-  -scheme Reloc \
-  -configuration Release \
-  -sdk iphoneos \
-  -derivedDataPath build/DerivedData \
-  CODE_SIGNING_ALLOWED=NO
+open Reloc.xcodeproj
 ```
 
-### 3. Package Unsigned IPA (Optional)
-
-```bash
-rm -rf build/Payload && mkdir -p build/Payload
-ditto build/DerivedData/Build/Products/Release-iphoneos/Reloc.app build/Payload/Reloc.app
-(cd build && zip -qr Reloc.ipa Payload)
-```
-
-Configure your own signing identity in Xcode to install directly, or sign `build/Reloc.ipa` with your preferred signing tool. The Bundle ID is `dev.reloc.ios` and display name is `Reloc`.
+Configure your own signing identity in Xcode to install directly (`Debug` builds allow compiling without local credentials), or sign `build/Reloc-v<Version>.ipa` with your preferred signing tool. The Bundle ID is `dev.reloc.ios` and display name is `Reloc`.
 
 ---
 
@@ -217,7 +215,7 @@ This is usually caused by one of two system behaviors:
    - **Within 15 km**: Smooth continuous movement works with normal Wi-Fi and cellular enabled.
    - **Beyond 15 km**: Once nearby Wi-Fi or cell data conflicts with the simulated coordinates, `CLNmeaScreener` rejects subsequent moving updates, causing `@ClxADL` dead-reckoning freeze or snapback (Reloc automatically pauses in place until lock is regained).
 
-**Solution**: For continuous routes **>15 km** from your real position, enable **[Anti-Snapback Proxy Rules](#anti-snapback-proxy-rules)** (`REJECT` `gs-loc.apple.com` and `gs-loc-cn.apple.com` in Surge / Shadowrocket / Loon / Clash / Quantumult X while staying online), or enable **Airplane Mode** and turn Wi-Fi completely OFF in **Settings → Wi-Fi** (turning off from Control Center still scans in the background).
+**Solution**: For continuous routes **>15 km** from your real position, enable **[Anti-Snapback Proxy Rules](#anti-snapback-proxy-rules)** (`REJECT` Apple `gs-loc` and AutoNavi `bluedot` verification domains in Surge / Shadowrocket / Loon / Clash / Quantumult X while staying online), or enable **Airplane Mode** and turn Wi-Fi completely OFF in **Settings → Wi-Fi** (turning off from Control Center still scans in the background).
 </details>
 
 <details>
@@ -241,9 +239,9 @@ Reloc's virtual accessory channel runs inside the app process and is subject to 
 **Tips for longer stability**:
 
 - Set Reloc's Location permission to **Always** with **Precise Location** enabled;
-- For >15 km sessions, enable **[Anti-Snapback Proxy Rules](#anti-snapback-proxy-rules)** (block `gs-loc.apple.com` and `gs-loc-cn.apple.com`);
+- For >15 km sessions, enable **[Anti-Snapback Proxy Rules](#anti-snapback-proxy-rules)** (block Apple `gs-loc` and AutoNavi `bluedot` verification domains);
 - Disable **Low Power Mode** and minimize switching to memory-heavy apps;
-- Enable **Micro-Jitter (±0.6m GPS Drift)** in **Settings** and raise the NMEA interval to **2.0–3.0 s** to reduce background CPU wakeups and battery use;
+- Enable **Micro-Jitter (±0.3m GPS Drift)** in **Settings** and raise the NMEA interval to **2.0–3.0 s** to reduce background CPU wakeups and battery use;
 - If iOS ever reclaims the process, reopen Reloc and tap **Resume** on the home banner to pick up where you left off.
 </details>
 

@@ -45,7 +45,7 @@
 "settings.duration.seconds" = "%d sec";
 "settings.duration.hours" = "%d hr";
 "settings.gcj02" = "Mainland China GCJ-02 Offset";
-"settings.micro_jitter" = "Micro-Jitter (±0.6m GPS Drift)";
+"settings.micro_jitter" = "Micro-Jitter (±0.3m GPS Drift)";
 "settings.dynamic_island.title" = "Dynamic Island Indicator";
 "settings.dynamic_island.on_hint" = "Shows blue location pill in Dynamic Island / status bar";
 "settings.dynamic_island.off_ready" = "Hidden (silent background location active)";
@@ -403,19 +403,19 @@
 "settings.refresh_countdown.seconds" = "%d sec";
 "route.action.reverse" = "Reverse Route";
 "settings.proxy_rules.title" = "Anti-Snapback Proxy Rules";
-"settings.proxy_rules.subtitle" = "Safe gs-loc rules for Surge / Shadowrocket / Loon";
+"settings.proxy_rules.subtitle" = "Safe gs-loc & AutoNavi bluedot rules (preserves Maps)";
 "settings.shortcuts.route_summary" = "Pick a saved route and start trajectory simulation directly";
 "settings.shortcuts.coord_summary" = "Pass custom latitude/longitude (WGS-84 or GCJ-02) from automations";
 
 "proxy_rules.title" = "Anti-Snapback Rules";
 "proxy_rules.intro.title" = "Stabilize Long-Distance Locks (>15 km)";
-"proxy_rules.intro.body" = "Blocking Apple's gs-loc Wi-Fi/Cell verification endpoints prevents distant coordinates from snapping back without toggling Airplane Mode.";
+"proxy_rules.intro.body" = "Blocking Apple gs-loc and AutoNavi bluedot Wi-Fi/Cell verification endpoints prevents distant coordinates from snapping back without toggling Airplane Mode.";
 "proxy_rules.format.header" = "Rule Format";
 "proxy_rules.format.label" = "Proxy App";
 "proxy_rules.copy" = "Copy Rules";
 "proxy_rules.copied" = "Copied to Clipboard";
 "proxy_rules.export_file" = "Export Module / Plugin File";
-"proxy_rules.warning.footer" = "Only blocks gs-loc.apple.com and gs-loc-cn.apple.com. Do NOT blanket-block ls.apple.com, or Apple Maps tiles, search, and road routing will stop working.";
+"proxy_rules.warning.footer" = "Precisely targets Apple gs-loc (via apple + gs-loc compound match) and AutoNavi bluedot verification suffixes. Do NOT blanket-block ls.apple.com, autonavi.com, or standalone gs-loc without apple, or map tiles, search, and road routing may break.";
 
 /* Places Search, Grouping & Full Editor */
 "places.search.placeholder" = "Search saved places, groups, or routes";

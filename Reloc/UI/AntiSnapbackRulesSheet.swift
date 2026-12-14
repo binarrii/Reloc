@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Sheet presenting safe anti-snapback proxy rules (gs-loc only, preserving Apple Maps) for Surge / Shadowrocket / Loon / Clash.
+/// Sheet presenting safe anti-snapback proxy rules (Apple gs-loc & AutoNavi bluedot, preserving map tiles and search) for Surge / Shadowrocket / Loon / Clash / Quantumult X.
 struct AntiSnapbackRulesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedFormat: ProxyRuleFormat = .surge

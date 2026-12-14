@@ -22,6 +22,11 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
     private var possibleObserver: NSKeyValueObservation?
     private var dismissTimer: Timer?
     private var heartbeatTimer: Timer?
+    private var transientAudioPlayer: AVAudioPlayer?
+    private var postCloseAudioGraceTimer: Timer?
+    private var isPostCloseAudioGraceActive = false
+
+    private static let cachedSubAudibleWAVData: Data = makeSubAudibleLoopWAVData()
 
     private struct RenderCacheKey: Equatable {
         let outcome: Outcome
@@ -54,11 +59,21 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
 
     private override init() {
         super.init()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAudioInterruption(_:)),
+            name: AVAudioSession.interruptionNotification,
+            object: nil
+        )
     }
 
-    func startLocationRefreshGuide(countdownSeconds: Int = 7, isDistant: Bool = false) {
+    @discardableResult
+    func startLocationRefreshGuide(countdownSeconds: Int = 7, isDistant: Bool = false) -> Bool {
         dismissTimer?.invalidate()
         dismissTimer = nil
+        postCloseAudioGraceTimer?.invalidate()
+        postCloseAudioGraceTimer = nil
+        isPostCloseAudioGraceActive = false
         stopHeartbeat()
 
         let clampedSecs = max(5, min(30, countdownSeconds))
@@ -73,24 +88,23 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
 
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
             isSupported = false
-            wantsAutoStart = false
-            onGuideClosed?()
-            return
+            cleanupControllerResources(stopActivePiP: false, notifyGuideClosed: false, forceStopTransientAudio: true)
+            return false
         }
         isSupported = true
 
         guard ensureControllerAttached() else {
-            wantsAutoStart = false
-            onGuideClosed?()
-            return
+            cleanupControllerResources(stopActivePiP: false, notifyGuideClosed: false, forceStopTransientAudio: true)
+            return false
         }
-        configureAudioSession()
+        startTransientAudioKeepAlive()
         enqueueCurrentFrame()
         startHeartbeat()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             self?.tryStartPiPIfDesired()
         }
+        return true
     }
 
     private func startHeartbeat() {
@@ -130,6 +144,10 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
 
     func finishLocationRefresh(succeeded: Bool, message: String, headline: String? = nil) {
         stopHeartbeat()
+        postCloseAudioGraceTimer?.invalidate()
+        postCloseAudioGraceTimer = nil
+        isPostCloseAudioGraceActive = false
+        stopTransientAudioPlayer()
         self.outcome = succeeded ? .succeeded : .failed
         self.stepIndex = succeeded ? 3 : self.stepIndex
         self.headline = headline ?? (succeeded ? L10n.tr("pip.finish.succeeded.headline") : L10n.tr("pip.finish.cancelled.headline"))
@@ -151,7 +169,9 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
     func togglePiP() {
         guard let pip = pipController else {
             guard ensureControllerAttached() else { return }
-            configureAudioSession()
+            if outcome == .inProgress {
+                startTransientAudioKeepAlive()
+            }
             enqueueCurrentFrame()
             wantsAutoStart = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
@@ -163,20 +183,63 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
             wantsAutoStart = false
             pip.stopPictureInPicture()
         } else if pip.isPictureInPicturePossible {
-            configureAudioSession()
+            if outcome == .inProgress {
+                startTransientAudioKeepAlive()
+            }
             pip.startPictureInPicture()
         } else {
-            configureAudioSession()
+            if outcome == .inProgress {
+                startTransientAudioKeepAlive()
+            }
             wantsAutoStart = true
             enqueueCurrentFrame()
         }
     }
 
-    func teardown() {
-        cleanupControllerResources(stopActivePiP: true)
+    /// Extends the transient sub-audible keep-alive window briefly after PiP closes while
+    /// background lock acquisition finishes, then automatically stops audio and releases `AVAudioSession`.
+    func extendPostCloseAudioGrace(seconds: TimeInterval = 15.0) {
+        let clamped = max(1.0, min(30.0, seconds))
+        postCloseAudioGraceTimer?.invalidate()
+        isPostCloseAudioGraceActive = true
+        startTransientAudioKeepAlive()
+        let timer = Timer(timeInterval: clamped, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.stopTransientAudioKeepAlive()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        postCloseAudioGraceTimer = timer
     }
 
-    private func cleanupControllerResources(stopActivePiP: Bool) {
+    /// Immediately stops the transient sub-audible keep-alive player and cancels any post-close grace window.
+    /// Deactivates `AVAudioSession` right away when no PiP card is currently on screen.
+    func stopTransientAudioKeepAlive() {
+        postCloseAudioGraceTimer?.invalidate()
+        postCloseAudioGraceTimer = nil
+        isPostCloseAudioGraceActive = false
+        stopTransientAudioPlayer()
+        if pipController == nil && !isActive && !wantsAutoStart {
+            deactivateAudioSession()
+        }
+    }
+
+    func teardown() {
+        cleanupControllerResources(stopActivePiP: true, notifyGuideClosed: false, forceStopTransientAudio: true)
+    }
+
+    /// Tears down an inactive PiP controller/host view (e.g., if PiP never became active before
+    /// returning to foreground) while preserving normal `onGuideClosed` -> post-close grace ordering.
+    func dismissInactiveGuide() {
+        guard !isActive else { return }
+        cleanupControllerResources(stopActivePiP: false, notifyGuideClosed: true, forceStopTransientAudio: false)
+    }
+
+    private func cleanupControllerResources(
+        stopActivePiP: Bool,
+        notifyGuideClosed: Bool = false,
+        forceStopTransientAudio: Bool = false
+    ) {
         dismissTimer?.invalidate()
         dismissTimer = nil
         stopHeartbeat()
@@ -199,10 +262,108 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
         cachedFormatDescription = nil
         isActive = false
         isPossible = false
-        deactivateAudioSession()
+
+        if forceStopTransientAudio {
+            postCloseAudioGraceTimer?.invalidate()
+            postCloseAudioGraceTimer = nil
+            isPostCloseAudioGraceActive = false
+        }
+
+        if notifyGuideClosed {
+            onGuideClosed?()
+        }
+
+        if !isPostCloseAudioGraceActive {
+            stopTransientAudioPlayer()
+            deactivateAudioSession()
+        }
     }
 
     // MARK: - Setup & Frame Rendering
+
+    /// Synthesizes a 1-second 8 kHz mono 16-bit PCM WAV containing a ±1 LSB 20 Hz wave (~-90 dBFS).
+    /// Played at `volume = 0.01` (-40 dB) -> ~-130 dBFS (inaudible, mixed with others) strictly while
+    /// the PiP refresh guide or its bounded post-close lock grace window is active.
+    static func makeSubAudibleLoopWAVData() -> Data {
+        let sampleRate: UInt32 = 8_000
+        let channels: UInt16 = 1
+        let bitsPerSample: UInt16 = 16
+        let sampleCount = Int(sampleRate)
+        let bytesPerSample = Int(bitsPerSample / 8)
+        let dataSize = UInt32(sampleCount * Int(channels) * bytesPerSample)
+        let byteRate = sampleRate * UInt32(channels) * UInt32(bytesPerSample)
+        let blockAlign = channels * UInt16(bytesPerSample)
+        let riffChunkSize = 36 + dataSize
+
+        var data = Data(capacity: 44 + Int(dataSize))
+        data.append(contentsOf: [0x52, 0x49, 0x46, 0x46]) // "RIFF"
+        var le32 = riffChunkSize.littleEndian
+        withUnsafeBytes(of: &le32) { data.append(contentsOf: $0) }
+        data.append(contentsOf: [0x57, 0x41, 0x56, 0x45]) // "WAVE"
+        data.append(contentsOf: [0x66, 0x6D, 0x74, 0x20]) // "fmt "
+        le32 = UInt32(16).littleEndian
+        withUnsafeBytes(of: &le32) { data.append(contentsOf: $0) }
+        var le16 = UInt16(1).littleEndian // PCM
+        withUnsafeBytes(of: &le16) { data.append(contentsOf: $0) }
+        le16 = channels.littleEndian
+        withUnsafeBytes(of: &le16) { data.append(contentsOf: $0) }
+        le32 = sampleRate.littleEndian
+        withUnsafeBytes(of: &le32) { data.append(contentsOf: $0) }
+        le32 = byteRate.littleEndian
+        withUnsafeBytes(of: &le32) { data.append(contentsOf: $0) }
+        le16 = blockAlign.littleEndian
+        withUnsafeBytes(of: &le16) { data.append(contentsOf: $0) }
+        le16 = bitsPerSample.littleEndian
+        withUnsafeBytes(of: &le16) { data.append(contentsOf: $0) }
+        data.append(contentsOf: [0x64, 0x61, 0x74, 0x61]) // "data"
+        le32 = dataSize.littleEndian
+        withUnsafeBytes(of: &le32) { data.append(contentsOf: $0) }
+
+        let frequency = 20.0
+        for idx in 0..<sampleCount {
+            let phase = 2.0 * Double.pi * frequency * (Double(idx) + 0.5) / Double(sampleRate)
+            let sample: Int16 = sin(phase) >= 0 ? 1 : -1
+            var leSample = sample.littleEndian
+            withUnsafeBytes(of: &leSample) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    private func startTransientAudioKeepAlive() {
+        configureAudioSession()
+        if transientAudioPlayer == nil {
+            if let player = try? AVAudioPlayer(data: Self.cachedSubAudibleWAVData, fileTypeHint: AVFileType.wav.rawValue) {
+                player.numberOfLoops = -1
+                player.volume = 0.01
+                player.prepareToPlay()
+                transientAudioPlayer = player
+            }
+        }
+        if transientAudioPlayer?.isPlaying != true {
+            transientAudioPlayer?.play()
+        }
+    }
+
+    private func stopTransientAudioPlayer() {
+        transientAudioPlayer?.stop()
+        transientAudioPlayer = nil
+    }
+
+    @objc nonisolated private func handleAudioInterruption(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: rawType),
+              type == .ended else {
+            return
+        }
+        Task { @MainActor in
+            guard (self.outcome == .inProgress && (self.isActive || self.wantsAutoStart))
+                || self.isPostCloseAudioGraceActive else {
+                return
+            }
+            self.startTransientAudioKeepAlive()
+        }
+    }
 
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
@@ -575,16 +736,14 @@ extension LocationRefreshPresenter: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         Task { @MainActor in
             guard pictureInPictureController === self.pipController else { return }
-            self.cleanupControllerResources(stopActivePiP: false)
-            self.onGuideClosed?()
+            self.cleanupControllerResources(stopActivePiP: false, notifyGuideClosed: true)
         }
     }
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         Task { @MainActor in
             guard pictureInPictureController === self.pipController else { return }
-            self.cleanupControllerResources(stopActivePiP: false)
-            self.onGuideClosed?()
+            self.cleanupControllerResources(stopActivePiP: false, notifyGuideClosed: true)
         }
     }
 }

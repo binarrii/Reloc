@@ -260,6 +260,9 @@ public struct NMEATelemetrySynthesizer: Sendable {
     private var ticksUntilSatelliteStep: Int
     private var ticksUntilHdopStep: Int
     private var ticksUntilGeoidStep: Int
+    private var driftNorthMeters: Double
+    private var driftEastMeters: Double
+    private var driftAltitudeMeters: Double
 
     public init() {
         self.satellites = Int.random(in: 10...12)
@@ -269,6 +272,15 @@ public struct NMEATelemetrySynthesizer: Sendable {
         self.ticksUntilSatelliteStep = Int.random(in: 10...22)
         self.ticksUntilHdopStep = Int.random(in: 5...12)
         self.ticksUntilGeoidStep = Int.random(in: 12...26)
+        self.driftNorthMeters = 0.0
+        self.driftEastMeters = 0.0
+        self.driftAltitudeMeters = 0.0
+    }
+
+    public mutating func resetStationaryDrift() {
+        driftNorthMeters = 0.0
+        driftEastMeters = 0.0
+        driftAltitudeMeters = 0.0
     }
 
     private static func normalizeCourse(_ deg: Double) -> Double {
@@ -280,11 +292,43 @@ public struct NMEATelemetrySynthesizer: Sendable {
     public mutating func synthesize(
         for rawLocation: TargetLocation,
         confirmed: Bool,
-        microJitterEnabled: Bool
+        microJitterEnabled: Bool,
+        highAuthority: Bool = false,
+        applySmoothStationaryJitter: Bool = false
     ) -> Frame {
         var loc = rawLocation
+        let isStationary = loc.speedKnots <= 0.01
 
-        // 1. Geoid separation: physically anchored to EGM96(lat, lon) with imperceptible ±0.1 m slow drift.
+        // 1. First-order damped smooth stationary drift (bounded to <=0.28 m radial, ±0.22 m vertical).
+        // Automatically resets single-threaded inside synthesize when moving, unconfirmed, or disabled.
+        if applySmoothStationaryJitter && microJitterEnabled && confirmed && isStationary {
+            let angle = Double.random(in: 0..<(2.0 * .pi))
+            let stepMeters = Double.random(in: 0.01...0.08)
+            driftNorthMeters = driftNorthMeters * 0.90 + stepMeters * cos(angle)
+            driftEastMeters = driftEastMeters * 0.90 + stepMeters * sin(angle)
+            let radius = hypot(driftNorthMeters, driftEastMeters)
+            if radius > 0.28 {
+                let scale = 0.28 / radius
+                driftNorthMeters *= scale
+                driftEastMeters *= scale
+            }
+            driftAltitudeMeters = min(
+                0.22,
+                max(-0.22, driftAltitudeMeters * 0.88 + Double.random(in: -0.04...0.04))
+            )
+
+            let dLat = driftNorthMeters / 111_320.0
+            let cosLat = max(0.01, cos(loc.latitude * .pi / 180.0))
+            let dLon = driftEastMeters / (111_320.0 * cosLat)
+            let baseAlt = loc.altitude.isFinite ? loc.altitude : 10.0
+            loc.latitude = min(90.0, max(-90.0, loc.latitude + dLat))
+            loc.longitude = min(180.0, max(-180.0, loc.longitude + dLon))
+            loc.altitude = min(50_000.0, max(-500.0, baseAlt + driftAltitudeMeters))
+        } else {
+            resetStationaryDrift()
+        }
+
+        // 2. Geoid separation: physically anchored to EGM96(lat, lon) with imperceptible ±0.1 m slow drift.
         let baseGeoid = NMEAGenerator.estimatedGeoidSeparation(
             latitude: loc.latitude,
             longitude: loc.longitude
@@ -300,61 +344,59 @@ public struct NMEATelemetrySynthesizer: Sendable {
         }
         let geoidSeparation = baseGeoid + (confirmed ? geoidJitterMeters : 0.0)
 
-        // 2. Satellites & HDOP: keep high-confidence values during acquisition, then smooth random walk.
+        // 3. Satellites & HDOP: fixed 12 sats / 0.4 HDOP under highAuthority or unconfirmed acquisition;
+        // tightened steady-state random walk (10...12 sats / 0.4...0.6 HDOP) otherwise.
         let effectiveSatellites: Int
         let effectiveHdop: Double
-        if confirmed {
+        if highAuthority || !confirmed {
+            effectiveSatellites = 12
+            effectiveHdop = 0.4
+        } else {
             ticksUntilSatelliteStep -= 1
             if ticksUntilSatelliteStep <= 0 {
                 let delta: Int
-                if satellites <= 8 {
+                if satellites <= 10 {
                     delta = 1
                 } else if satellites >= 12 {
                     delta = -1
                 } else {
                     delta = Bool.random() ? 1 : -1
                 }
-                satellites = min(12, max(8, satellites + delta))
+                satellites = min(12, max(10, satellites + delta))
                 ticksUntilSatelliteStep = Int.random(in: 12...28)
             }
 
             ticksUntilHdopStep -= 1
             if ticksUntilHdopStep <= 0 {
-                // Mildly correlate HDOP with locked satellite count while keeping accuracy crisp (0.5–0.9).
-                let targetHdop = satellites >= 11 ? 0.6 : (satellites >= 10 ? 0.7 : 0.8)
+                let targetHdop = satellites >= 12 ? 0.4 : (satellites == 11 ? 0.5 : 0.6)
                 let biasUp = hdop < targetHdop
                 let delta: Double
-                if hdop <= 0.5 {
+                if hdop <= 0.4 {
                     delta = 0.1
-                } else if hdop >= 0.9 {
+                } else if hdop >= 0.6 {
                     delta = -0.1
                 } else if Double.random(in: 0..<1) < 0.65 {
                     delta = biasUp ? 0.1 : -0.1
                 } else {
                     delta = biasUp ? -0.1 : 0.1
                 }
-                hdop = ((min(0.9, max(0.5, hdop + delta))) * 10.0).rounded() / 10.0
+                hdop = ((min(0.6, max(0.4, hdop + delta))) * 10.0).rounded() / 10.0
                 ticksUntilHdopStep = Int.random(in: 6...14)
             }
 
             effectiveSatellites = satellites
             effectiveHdop = hdop
-        } else {
-            effectiveSatellites = max(10, satellites)
-            effectiveHdop = 0.5
         }
 
-        // 3. Speed & course: preserve real motion kinematics; add realistic stationary receiver noise when idle.
-        if loc.speedKnots > 0.01 {
+        // 4. Speed & course: preserve real motion kinematics; tightened stationary receiver noise when idle.
+        if !isStationary {
             trackedCourseDegrees = Self.normalizeCourse(loc.courseDegrees)
         } else if confirmed {
-            let speedChoices: [Double] = microJitterEnabled
-                ? [0.0, 0.1, 0.1, 0.2]
-                : [0.0, 0.0, 0.1, 0.1, 0.2]
-            let residualSpeed = speedChoices.randomElement() ?? 0.1
+            let speedChoices: [Double] = [0.0, 0.0, 0.1, 0.1]
+            let residualSpeed = speedChoices.randomElement() ?? 0.0
             if residualSpeed > 0.0 {
                 trackedCourseDegrees = Self.normalizeCourse(
-                    trackedCourseDegrees + Double.random(in: -3.5...3.5)
+                    trackedCourseDegrees + Double.random(in: -2.0...2.0)
                 )
             }
             loc.speedKnots = residualSpeed

@@ -14,7 +14,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (nullable instancetype)initWithCertificateData:(NSData *)pkcs7Data
                                   privateKeyData:(NSData *)pkcs8Data
-                                           error:(NSError * _Nullable * _Nullable)error NS_DESIGNATED_INITIALIZER;
+                                           error:(NSError * _Nullable * _Nullable)error;
+
+/// Loads the compile-time encrypted embedded MFi-v3 identity vault.
++ (nullable instancetype)embeddedSignerWithError:(NSError * _Nullable * _Nullable)error;
 
 - (instancetype)init NS_UNAVAILABLE;
 

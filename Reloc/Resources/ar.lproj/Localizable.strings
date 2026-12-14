@@ -45,7 +45,7 @@
 "settings.duration.seconds" = "%d ثانية";
 "settings.duration.hours" = "%d ساعة";
 "settings.gcj02" = "إزاحة GCJ-02 للصين البرية";
-"settings.micro_jitter" = "الاهتزاز الدقيق (±0.6 متر انجراف GPS)";
+"settings.micro_jitter" = "الاهتزاز الدقيق (±0.3 متر انجراف GPS)";
 "settings.dynamic_island.title" = "مؤشر الجزيرة الديناميكية";
 "settings.dynamic_island.on_hint" = "يعرض شريط الموقع الأزرق في الجزيرة الديناميكية / شريط الحالة";
 "settings.dynamic_island.off_ready" = "مخفي (موقع الخلفية الصامت نشط)";
@@ -403,19 +403,19 @@
 "settings.refresh_countdown.seconds" = "%d ثانية";
 "route.action.reverse" = "عكس المسار";
 "settings.proxy_rules.title" = "قواعد وكيل منع الارتداد";
-"settings.proxy_rules.subtitle" = "قواعد gs-loc آمنة لـ Surge / Shadowrocket / Loon";
+"settings.proxy_rules.subtitle" = "قواعد آمنة لحجب Apple gs-loc وAutoNavi bluedot";
 "settings.shortcuts.route_summary" = "اختر مسارًا محفوظًا وابدأ محاكاة المسار مباشرة";
 "settings.shortcuts.coord_summary" = "مرّر خط عرض/طول مخصص (WGS-84 أو GCJ-02) من الأتمتة";
 
 "proxy_rules.title" = "قواعد منع الارتداد";
 "proxy_rules.intro.title" = "استقرار الأقفال بعيدة المدى (>15 كم)";
-"proxy_rules.intro.body" = "حجب نقاط التحقق من Wi-Fi/الشبكة الخاصة بـ Apple gs-loc يمنع الإحداثيات البعيدة من الارتداد دون تبديل وضع الطيران.";
+"proxy_rules.intro.body" = "حجب نقاط التحقق الشبكي الخاصة بـ Apple gs-loc وAutoNavi bluedot يمنع ارتداد الإحداثيات البعيدة دون الحاجة إلى وضع الطيران.";
 "proxy_rules.format.header" = "تنسيق القاعدة";
 "proxy_rules.format.label" = "تطبيق الوكيل";
 "proxy_rules.copy" = "نسخ القواعد";
 "proxy_rules.copied" = "تم النسخ إلى الحافظة";
 "proxy_rules.export_file" = "تصدير ملف الوحدة / الإضافة";
-"proxy_rules.warning.footer" = "يحجب فقط gs-loc.apple.com وgs-loc-cn.apple.com. لا تحجب ls.apple.com بشكل شامل، وإلا ستتوقف بلاطات خرائط Apple والبحث وتوجيه الطرق.";
+"proxy_rules.warning.footer" = "تستهدف هذه القواعد الثلاث بدقة نطاقات Apple gs-loc (بشرط مركّب يجمع apple وgs-loc) ولواحق AutoNavi bluedot فقط. لا تحجب ls.apple.com أو autonavi.com بالكامل حتى لا تتأثر بلاطات الخرائط والبحث وتوجيه الطرق.";
 
 /* Places Search, Grouping & Full Editor */
 "places.search.placeholder" = "ابحث في الأماكن والمجموعات والمسارات المحفوظة";

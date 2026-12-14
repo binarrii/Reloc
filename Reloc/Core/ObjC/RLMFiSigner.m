@@ -1,6 +1,11 @@
+#define __STDC_WANT_LIB_EXT1__ 1
 #import "RLMFiSigner.h"
 #import "RLASN1DER.h"
+#include "RLMFiVaultData.h"
+#import <CommonCrypto/CommonCrypto.h>
 #import <Security/Security.h>
+#include <stdlib.h>
+#include <string.h>
 
 static const NSUInteger kRLMaxIdentityBytes = 16 * 1024;
 
@@ -9,10 +14,41 @@ static const uint8_t kOIDECPublicKey[] = {0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x
 // OID 1.2.840.10045.3.1.7 (prime256v1 / secp256r1)
 static const uint8_t kOIDPrime256v1[] = {0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07};
 
-static NSError *RLMFiError(RLErrorCode code, NSString *message) {
-    return [NSError errorWithDomain:RLErrorDomain
-                               code:code
-                           userInfo:@{NSLocalizedDescriptionKey: message}];
+#if RL_MFI_VAULT_PRESENT
+// Non-ASCII 4-byte domain separation tags (must match scripts/embed_mfi_vault.py).
+static const uint8_t kRLDomainA[4] = {0x01, 0xA3, 0x5C, 0x91};
+static const uint8_t kRLDomainM[4] = {0x02, 0xB4, 0x6D, 0x82};
+static const uint8_t kRLDomainI[4] = {0x03, 0xC5, 0x7E, 0x73};
+#endif
+
+static void RLSecureZero(void *ptr, size_t len) {
+    if (!ptr || len == 0) {
+        return;
+    }
+#if defined(__APPLE__)
+    (void)memset_s(ptr, len, 0, len);
+#else
+    volatile uint8_t *p = (volatile uint8_t *)ptr;
+    while (len--) {
+        *p++ = 0;
+    }
+#endif
+    __asm__ volatile("" : : "r"(ptr) : "memory");
+}
+
+#if RL_MFI_VAULT_PRESENT
+static BOOL RLConstantTimeEqual(const uint8_t *a, const uint8_t *b, size_t len) {
+    volatile uint8_t diff = 0;
+    for (size_t i = 0; i < len; i++) {
+        diff |= (uint8_t)(a[i] ^ b[i]);
+    }
+    return diff == 0;
+}
+#endif
+
+static NSError *RLMFiError(RLErrorCode code, NSString * _Nullable message) {
+    NSDictionary *userInfo = message ? @{NSLocalizedDescriptionKey: message} : nil;
+    return [NSError errorWithDomain:RLErrorDomain code:code userInfo:userInfo];
 }
 
 static NSData *RLRawRSToDER(NSData *rawRS) {
@@ -50,6 +86,161 @@ static NSData *RLRawRSToDER(NSData *rawRS) {
     return seq;
 }
 
+@interface RLMFiSigner ()
+- (nullable instancetype)initWithCertificateData:(NSData *)pkcs7Data
+                                  rawScalarBytes:(const uint8_t *)scalarD
+                                           error:(NSError * _Nullable * _Nullable)error;
+@end
+
+static __attribute__((visibility("hidden"))) RLMFiSigner * _Nullable
+RLCreateEmbeddedMFiSigner(NSError * _Nullable * _Nullable error) {
+#if !RL_MFI_VAULT_PRESENT
+    if (error) {
+        *error = RLMFiError(RLErrorInvalidIdentity, nil);
+    }
+    return nil;
+#else
+    const size_t blobLen = sizeof(kRLVBlob);
+    if (blobLen < (4u + 1u + 32u) || blobLen > (4u + kRLMaxIdentityBytes + 32u)) {
+        if (error) {
+            *error = RLMFiError(RLErrorInvalidIdentity, nil);
+        }
+        return nil;
+    }
+
+    uint8_t seed[96];
+    uint8_t aesKey[CC_SHA256_DIGEST_LENGTH];
+    uint8_t macKey[CC_SHA256_DIGEST_LENGTH];
+    uint8_t ivHash[CC_SHA256_DIGEST_LENGTH];
+    uint8_t iv[kCCBlockSizeAES128];
+    uint8_t expectedTag[CC_SHA256_DIGEST_LENGTH];
+    CCCryptorRef cryptor = NULL;
+    uint8_t *plain = NULL;
+    NSData *certData = nil;
+    RLMFiSigner *result = nil;
+
+    memset(seed, 0, sizeof(seed));
+    memset(aesKey, 0, sizeof(aesKey));
+    memset(macKey, 0, sizeof(macKey));
+    memset(ivHash, 0, sizeof(ivHash));
+    memset(iv, 0, sizeof(iv));
+    memset(expectedTag, 0, sizeof(expectedTag));
+
+    for (size_t i = 0; i < sizeof(seed); i++) {
+        uint8_t slot = kRLVPerm[i];
+        if (slot >= 96u) {
+            goto cleanup;
+        }
+        uint8_t masked = (slot < 32u)
+            ? kRLVSeg0[slot]
+            : ((slot < 64u) ? kRLVSeg1[slot - 32u] : kRLVSeg2[slot - 64u]);
+        seed[i] = (uint8_t)(masked ^ (uint8_t)((slot * 0x5Du + 0xA7u) & 0xFFu));
+    }
+
+    CC_SHA256_CTX shaCtx;
+    CC_SHA256_Init(&shaCtx);
+    CC_SHA256_Update(&shaCtx, seed, 32);
+    CC_SHA256_Update(&shaCtx, kRLDomainA, sizeof(kRLDomainA));
+    CC_SHA256_Update(&shaCtx, seed + 32, 32);
+    CC_SHA256_Final(aesKey, &shaCtx);
+
+    CC_SHA256_Init(&shaCtx);
+    CC_SHA256_Update(&shaCtx, seed + 32, 32);
+    CC_SHA256_Update(&shaCtx, kRLDomainM, sizeof(kRLDomainM));
+    CC_SHA256_Update(&shaCtx, seed + 64, 32);
+    CC_SHA256_Final(macKey, &shaCtx);
+
+    CC_SHA256_Init(&shaCtx);
+    CC_SHA256_Update(&shaCtx, seed + 64, 32);
+    CC_SHA256_Update(&shaCtx, kRLDomainI, sizeof(kRLDomainI));
+    CC_SHA256_Update(&shaCtx, seed, 32);
+    CC_SHA256_Final(ivHash, &shaCtx);
+    memcpy(iv, ivHash, sizeof(iv));
+    RLSecureZero(&shaCtx, sizeof(shaCtx));
+
+    CCHmacContext hmacCtx;
+    CCHmacInit(&hmacCtx, kCCHmacAlgSHA256, macKey, sizeof(macKey));
+    CCHmacUpdate(&hmacCtx, iv, sizeof(iv));
+    CCHmacUpdate(&hmacCtx, kRLVBlob, blobLen);
+    CCHmacFinal(&hmacCtx, expectedTag);
+    RLSecureZero(&hmacCtx, sizeof(hmacCtx));
+
+    if (!RLConstantTimeEqual(expectedTag, kRLVTag, sizeof(expectedTag))) {
+        goto cleanup;
+    }
+
+    plain = (uint8_t *)calloc(1, blobLen);
+    if (!plain) {
+        goto cleanup;
+    }
+
+    CCCryptorStatus ccStatus = CCCryptorCreateWithMode(
+        kCCDecrypt,
+        kCCModeCTR,
+        kCCAlgorithmAES,
+        ccNoPadding,
+        iv,
+        aesKey,
+        sizeof(aesKey),
+        NULL,
+        0,
+        0,
+        kCCModeOptionCTR_BE,
+        &cryptor
+    );
+    if (ccStatus != kCCSuccess || !cryptor) {
+        goto cleanup;
+    }
+
+    size_t moved = 0;
+    ccStatus = CCCryptorUpdate(cryptor, kRLVBlob, blobLen, plain, blobLen, &moved);
+    if (ccStatus != kCCSuccess || moved > blobLen) {
+        goto cleanup;
+    }
+
+    size_t finalMoved = 0;
+    ccStatus = CCCryptorFinal(cryptor, plain + moved, blobLen - moved, &finalMoved);
+    if (ccStatus != kCCSuccess || (moved + finalMoved) != blobLen) {
+        goto cleanup;
+    }
+
+    uint32_t certLen = ((uint32_t)plain[0] << 24)
+        | ((uint32_t)plain[1] << 16)
+        | ((uint32_t)plain[2] << 8)
+        | (uint32_t)plain[3];
+    if (certLen == 0 || certLen > kRLMaxIdentityBytes || (size_t)certLen + 36u != blobLen) {
+        goto cleanup;
+    }
+
+    certData = [NSData dataWithBytes:plain + 4 length:certLen];
+    const uint8_t *scalarPtr = plain + 4 + certLen;
+    result = [[RLMFiSigner alloc] initWithCertificateData:certData
+                                           rawScalarBytes:scalarPtr
+                                                    error:error];
+
+cleanup:
+    if (cryptor) {
+        CCCryptorRelease(cryptor);
+        cryptor = NULL;
+    }
+    if (plain) {
+        RLSecureZero(plain, blobLen);
+        free(plain);
+        plain = NULL;
+    }
+    RLSecureZero(seed, sizeof(seed));
+    RLSecureZero(aesKey, sizeof(aesKey));
+    RLSecureZero(macKey, sizeof(macKey));
+    RLSecureZero(ivHash, sizeof(ivHash));
+    RLSecureZero(iv, sizeof(iv));
+    RLSecureZero(expectedTag, sizeof(expectedTag));
+    if (!result && error && !*error) {
+        *error = RLMFiError(RLErrorInvalidIdentity, nil);
+    }
+    return result;
+#endif
+}
+
 @implementation RLMFiSigner {
     SecKeyRef _privateKey;
     SecKeyRef _leafPublicKey;
@@ -66,22 +257,18 @@ static NSData *RLRawRSToDER(NSData *rawRS) {
     }
 }
 
++ (nullable instancetype)embeddedSignerWithError:(NSError * _Nullable * _Nullable)error {
+    return RLCreateEmbeddedMFiSigner(error);
+}
+
 - (nullable instancetype)initWithCertificateData:(NSData *)pkcs7Data
                                   privateKeyData:(NSData *)pkcs8Data
                                            error:(NSError * _Nullable * _Nullable)error {
-    self = [super init];
-    if (!self) return nil;
-
     if (pkcs7Data.length == 0 || pkcs7Data.length > kRLMaxIdentityBytes ||
         pkcs8Data.length == 0 || pkcs8Data.length > kRLMaxIdentityBytes) {
         if (error) {
             *error = RLMFiError(RLErrorInvalidIdentity, @"Identity files must contain 1..16384 bytes");
         }
-        return nil;
-    }
-
-    NSArray<NSData *> *certDERs = RLDERExtractPKCS7Certificates(pkcs7Data, error);
-    if (!certDERs) {
         return nil;
     }
 
@@ -103,14 +290,39 @@ static NSData *RLRawRSToDER(NSData *rawRS) {
     }
 
     NSData *scalarD = RLDERExtractECP256PrivateScalar(innerKey, error);
-    if (!scalarD) {
+    if (!scalarD || scalarD.length != 32) {
+        return nil;
+    }
+
+    uint8_t scalarBuf[32];
+    memcpy(scalarBuf, scalarD.bytes, sizeof(scalarBuf));
+    self = [self initWithCertificateData:pkcs7Data rawScalarBytes:scalarBuf error:error];
+    RLSecureZero(scalarBuf, sizeof(scalarBuf));
+    return self;
+}
+
+- (nullable instancetype)initWithCertificateData:(NSData *)pkcs7Data
+                                  rawScalarBytes:(const uint8_t *)scalarD
+                                           error:(NSError * _Nullable * _Nullable)error {
+    self = [super init];
+    if (!self) return nil;
+
+    if (pkcs7Data.length == 0 || pkcs7Data.length > kRLMaxIdentityBytes || !scalarD) {
+        if (error) {
+            *error = RLMFiError(RLErrorInvalidIdentity, @"Identity files must contain 1..16384 bytes");
+        }
+        return nil;
+    }
+
+    NSArray<NSData *> *certDERs = RLDERExtractPKCS7Certificates(pkcs7Data, error);
+    if (!certDERs) {
         return nil;
     }
 
     // Match the private scalar against non-CA P-256 leaf certificates inside the PKCS#7 container.
     // On iOS, SecKeyCreateWithData expects ANSI X9.63 private key layout: 04 || X(32) || Y(32) || D(32).
-    // We combine each non-CA P-256 leaf's public key (04 || X || Y) with D and cryptographically verify
-    // an ECDSA sign+verify round trip to prove D * G == (X, Y).
+    // We assemble the 97-byte X9.63 representation on the stack, wrap it with zero-copy CFData,
+    // and scrub the stack buffer with memset_s immediately after SecKeyCreateWithData returns.
     uint8_t testDigestBytes[32];
     for (int i = 0; i < 32; i++) testDigestBytes[i] = (uint8_t)(0xA5 ^ i);
     NSData *testDigest = [NSData dataWithBytes:testDigestBytes length:sizeof(testDigestBytes)];
@@ -146,15 +358,29 @@ static NSData *RLRawRSToDER(NSData *rawRS) {
 
         // Uncompressed P-256 point is 65 bytes starting with 0x04
         if (pubX963.length == 65 && ((const uint8_t *)pubX963.bytes)[0] == 0x04) {
-            NSMutableData *x963Priv = [NSMutableData dataWithCapacity:97];
-            [x963Priv appendData:pubX963];
-            [x963Priv appendData:scalarD];
+            uint8_t x963[97];
+            memcpy(x963, pubX963.bytes, 65);
+            memcpy(x963 + 65, scalarD, 32);
 
-            CFErrorRef keyErr = NULL;
-            SecKeyRef candidatePriv = SecKeyCreateWithData((__bridge CFDataRef)x963Priv,
-                                                           (__bridge CFDictionaryRef)privAttrs,
-                                                           &keyErr);
-            if (keyErr) CFRelease(keyErr);
+            CFDataRef x963Ref = CFDataCreateWithBytesNoCopy(
+                kCFAllocatorDefault,
+                x963,
+                sizeof(x963),
+                kCFAllocatorNull
+            );
+
+            SecKeyRef candidatePriv = NULL;
+            if (x963Ref) {
+                CFErrorRef keyErr = NULL;
+                candidatePriv = SecKeyCreateWithData(
+                    x963Ref,
+                    (__bridge CFDictionaryRef)privAttrs,
+                    &keyErr
+                );
+                if (keyErr) CFRelease(keyErr);
+                CFRelease(x963Ref);
+            }
+            RLSecureZero(x963, sizeof(x963));
 
             if (candidatePriv) {
                 CFErrorRef signErr = NULL;
