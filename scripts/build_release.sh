@@ -42,6 +42,7 @@ echo ""
 echo "=== [3/5] Building Release (iphoneos, unsigned) ==="
 DERIVED_DATA="$TMP_WORK/DerivedData"
 BUILD_TIMESTAMP="${RELOC_BUILD_TIMESTAMP:-$(date -u +"%Y-%m-%dT%H:%M:%SZ")}"
+GIT_COMMIT="$("$REPO_ROOT/scripts/embed_build_metadata.sh" --print-commit)"
 
 ALLOW_EMPTY_MFI_VAULT="$ALLOW_EMPTY" xcodebuild build \
   -project "$REPO_ROOT/Reloc.xcodeproj" \
@@ -50,6 +51,7 @@ ALLOW_EMPTY_MFI_VAULT="$ALLOW_EMPTY" xcodebuild build \
   -sdk iphoneos \
   -derivedDataPath "$DERIVED_DATA" \
   RELOC_BUILD_TIMESTAMP="$BUILD_TIMESTAMP" \
+  RELOC_GIT_COMMIT="$GIT_COMMIT" \
   CODE_SIGNING_ALLOWED=NO
 
 APP_PATH="$DERIVED_DATA/Build/Products/Release-iphoneos/Reloc.app"
@@ -68,7 +70,12 @@ if [[ -z "$VERSION" ]]; then
   exit 1
 fi
 
-echo "Built Reloc v${VERSION} (Build ${BUILD_NUM})"
+COMMIT_PLIST="$(/usr/libexec/PlistBuddy -c "Print :RelocGitCommit" "$APP_PLIST" 2>/dev/null || true)"
+if [[ -n "$COMMIT_PLIST" ]]; then
+  echo "Built Reloc v${VERSION} · ${COMMIT_PLIST} (Build ${BUILD_NUM})"
+else
+  echo "Built Reloc v${VERSION} (Build ${BUILD_NUM})"
+fi
 
 echo ""
 echo "=== [4/5] Running Release anti-leakage & symbol hygiene audit ==="

@@ -69,6 +69,8 @@
 	<string>Used during location injection to keep Reloc running in the background and trigger system Location Services subscription.</string>
 	<key>RelocBuildTimestamp</key>
 	<string>$(RELOC_BUILD_TIMESTAMP)</string>
+	<key>RelocGitCommit</key>
+	<string>$(RELOC_GIT_COMMIT)</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>

@@ -478,7 +478,22 @@ struct ConfigurationView: View {
     private var versionText: String {
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return (version?.isEmpty == false ? version : nil) ?? "1.1.3"
+        let baseVersion = (version?.isEmpty == false ? version : nil) ?? "1.2.1"
+        if let commit = gitCommitShortText {
+            return "\(baseVersion) · \(commit)"
+        }
+        return baseVersion
+    }
+
+    private var gitCommitShortText: String? {
+        if let plistCommit = (Bundle.main.object(forInfoDictionaryKey: "RelocGitCommit") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !plistCommit.isEmpty {
+            return plistCommit
+        }
+        let embedded = RLEmbeddedGitCommitShort()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return embedded.isEmpty ? nil : embedded
     }
 
     private var buildNumberText: String {

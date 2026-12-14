@@ -14,6 +14,7 @@
 		0F56C155BC682C7AEDE21302 /* RelocViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D91B6530ED10700ADF3B10F5 /* RelocViewModel.swift */; };
 		159018AFBDECEB4E60B4F58D /* RLVirtualAccessoryTransport.m in Sources */ = {isa = PBXBuildFile; fileRef = 5F584A9F1EDD8F6A540BC544 /* RLVirtualAccessoryTransport.m */; };
 		1654FA90B58920AD5AF5CD47 /* NominatimSearchClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC58D78B09A24F60B5BDA90 /* NominatimSearchClient.swift */; };
+		192EDD55CDF9342D0B234292 /* RLBuildInfo.m in Sources */ = {isa = PBXBuildFile; fileRef = 4002437F4D90EDEA33AE9BA2 /* RLBuildInfo.m */; };
 		27BEEB3AD1FE25540DB009ED /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 77D35A014900FE527B79661E /* AVFoundation.framework */; };
 		30C4DF91A66A8ACC2F6FBF78 /* FavoriteEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A127E74D3DE16C5DD0FD4BF /* FavoriteEditorSheet.swift */; };
 		3A44DCBC187D0C070D9A15BE /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 481BB485B1DD7DCCC2C284DF /* Localizable.strings */; };
@@ -64,6 +65,7 @@
 		2A191E0A1CB99B89E0F45C92 /* AntiSnapbackRulesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiSnapbackRulesSheet.swift; sourceTree = "<group>"; };
 		2B0E10CE91EAA37DC5056CFE /* CoreLocation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreLocation.framework; path = System/Library/Frameworks/CoreLocation.framework; sourceTree = SDKROOT; };
 		3D65D59DF1B794A6C834E14E /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		4002437F4D90EDEA33AE9BA2 /* RLBuildInfo.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RLBuildInfo.m; sourceTree = "<group>"; };
 		50A0982D349BA617CD166AB5 /* BackgroundKeepAlive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundKeepAlive.swift; sourceTree = "<group>"; };
 		5146100BC29EEFE1D57A3AA1 /* PlacesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacesSheet.swift; sourceTree = "<group>"; };
 		54E587C4B8FC9E4E58EFE516 /* NMEAGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NMEAGenerator.swift; sourceTree = "<group>"; };
@@ -98,6 +100,7 @@
 		B926E35FCC050467E99896A1 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		C228CB38BBF6624A23FCE122 /* CredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStore.swift; sourceTree = "<group>"; };
 		C3BA8E218C73FE7D2B1330A4 /* WebMercatorMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebMercatorMapView.swift; sourceTree = "<group>"; };
+		CA55C6D607814B8417C543F9 /* RLBuildInfo.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RLBuildInfo.h; sourceTree = "<group>"; };
 		CB14CC02951EAC5F9F696222 /* IAP2Link.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IAP2Link.swift; sourceTree = "<group>"; };
 		CED8E0AAF25D4930FAC27968 /* RLVirtualAccessoryTransport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RLVirtualAccessoryTransport.h; sourceTree = "<group>"; };
 		CF4B8E82BB42DD84B8FE50BF /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -134,6 +137,8 @@
 				B754D1F8BA54B55F5940CBB9 /* Reloc-Bridging-Header.h */,
 				B19B347CA915F422330D5837 /* RLASN1DER.h */,
 				838BE0F1264239EB51809DAC /* RLASN1DER.m */,
+				CA55C6D607814B8417C543F9 /* RLBuildInfo.h */,
+				4002437F4D90EDEA33AE9BA2 /* RLBuildInfo.m */,
 				A1701DAF0190CBDE4EAA10FC /* RLIAP2Wire.h */,
 				68D131CEAB76294CC481CD79 /* RLIAP2Wire.m */,
 				F26F9DD2BDF2236070FF3B0A /* RLMFiSigner.h */,
@@ -249,6 +254,7 @@
 			buildConfigurationList = 7668A63FF47AF657D6BD18D1 /* Build configuration list for PBXNativeTarget "Reloc" */;
 			buildPhases = (
 				D1B962D07F1545B130CF490A /* Embed Encrypted MFi Vault */,
+				E5CA40FCC1840FFDC7E5C01E /* Embed Build Metadata */,
 				16052CBA24BA7CCE7DED1EE0 /* Sources */,
 				2AB10E1B8C6342AD30986A8E /* Resources */,
 				D74E1BB04511FD83B6473AA5 /* Frameworks */,
@@ -338,6 +344,29 @@
 			shellPath = /bin/sh;
 			shellScript = "/usr/bin/python3 \"${SRCROOT}/scripts/embed_mfi_vault.py\" \\\n  --cert \"${SRCROOT}/Reloc/Resources/MFi/certificate.p7b\" \\\n  --key \"${SRCROOT}/Reloc/Resources/MFi/identity.pk8\" \\\n  --out \"${DERIVED_FILE_DIR}/RLMFiVaultData.h\" \\\n  --config \"${CONFIGURATION}\"\n";
 		};
+		E5CA40FCC1840FFDC7E5C01E /* Embed Build Metadata */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/scripts/embed_build_metadata.sh",
+				"$(SRCROOT)/.git/HEAD",
+				"$(SRCROOT)/.git/logs/HEAD",
+				"$(SRCROOT)/scripts/git_archive_commit.txt",
+			);
+			name = "Embed Build Metadata";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/RLGeneratedBuildMetadata.h",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/scripts/embed_build_metadata.sh\" \"${DERIVED_FILE_DIR}/RLGeneratedBuildMetadata.h\"\n";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -367,6 +396,7 @@
 				AE0A833DF62E6A10DC92536D /* PlacesSheet.swift in Sources */,
 				ED6AE5132CEA42E9EA185A91 /* ProtocolLogsView.swift in Sources */,
 				BC282DDAB891FF38996E2FA3 /* RLASN1DER.m in Sources */,
+				192EDD55CDF9342D0B234292 /* RLBuildInfo.m in Sources */,
 				54521575868A0C22599BC477 /* RLIAP2Wire.m in Sources */,
 				009471309CEF715784DBF635 /* RLMFiSigner.m in Sources */,
 				07874DF23AB1FE87C5FFEEB1 /* RLStreamSocket.m in Sources */,
@@ -490,6 +520,7 @@
 				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.reloc.ios;
 				RELOC_BUILD_TIMESTAMP = "";
+				RELOC_GIT_COMMIT = "";
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "Reloc/Core/ObjC/Reloc-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -518,6 +549,7 @@
 				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.reloc.ios;
 				RELOC_BUILD_TIMESTAMP = "";
+				RELOC_GIT_COMMIT = "";
 				SDKROOT = iphoneos;
 				STRIP_INSTALLED_PRODUCT = YES;
 				STRIP_STYLE = all;
