@@ -295,6 +295,8 @@ public final class RelocViewModel: ObservableObject {
     private var incomingURLTask: Task<Void, Never>?
     private var subscriptionPulseTask: Task<Void, Never>?
     private var lockWatchdogTask: Task<Void, Never>?
+    private var confirmedLivenessTask: Task<Void, Never>?
+    private var cooldownSubscriptionRetryTask: Task<Void, Never>?
     private var postRefreshRecoveryTask: Task<Void, Never>?
     private var unexpectedStopRecoveryTask: Task<Void, Never>?
     private var refreshCountdownTask: Task<Void, Never>?
@@ -303,11 +305,19 @@ public final class RelocViewModel: ObservableObject {
     private var locationRefreshRecoveryTriggered = false
     private var locationRefreshRetryCount = 0
     private var consecutiveLockLossCount = 0
+    private var consecutiveLockConfirmCount = 0
+    private var lastConfirmSampleTimestamp: Date?
+    private var lastConfirmSampleUptime: TimeInterval = 0
+    private var lockEpochStartDate = Date()
+    private var lastAccessoryTelemetryUptime: TimeInterval = 0
     private var lastAccessoryVerticalAccuracy: Double?
     private var consecutiveVertAccIncreases = 0
     private var lastAccessoryReportedCoordinate: CLLocationCoordinate2D?
+    private var freezeAnchorCoordinate: CLLocationCoordinate2D?
+    private var frozenHighVertAccStreak = 0
+    private var consecutivePinnedWhileMovingCount = 0
     private var lastAutoReconnectAt: TimeInterval = 0
-    private let autoReconnectCooldownSeconds: TimeInterval = 90.0
+    private let autoReconnectCooldownSeconds: TimeInterval = 30.0
     private var loggedReducedAccuracyForSession = false
     private var restoreTask: Task<Void, Never>?
     private var restoreNoticeTask: Task<Void, Never>?
@@ -577,6 +587,22 @@ public final class RelocViewModel: ObservableObject {
                     keepAlive.refreshAfterLocationToggle(force: true)
                 } else {
                     keepAlive.nudgeLocationSubscription()
+                }
+            } else if !isLocationRefreshGuideActive {
+                if !snapshot.authenticated || snapshot.activeSentences.isEmpty {
+                    demoteConfirmedLockDueToStall(reason: "subscription_inactive")
+                } else {
+                    let silentLimit = max(12.0, intervalSeconds * 2.2 + 5.0)
+                    let nowUptime = ProcessInfo.processInfo.systemUptime
+                    let silentElapsed = lastAccessoryTelemetryUptime > 0
+                        ? (nowUptime - lastAccessoryTelemetryUptime)
+                        : (silentLimit + 1.0)
+                    let latestStale = abs((coreLocation.latestRaw?.timestamp ?? .distantPast).timeIntervalSinceNow) >= silentLimit
+                    if silentElapsed >= silentLimit || latestStale {
+                        scheduleConfirmedLivenessWatchdog(immediateProbe: true)
+                    } else if confirmedLivenessTask == nil {
+                        scheduleConfirmedLivenessWatchdog()
+                    }
                 }
             }
         } else if isRestoreRefreshGuideActive && !LocationRefreshPresenter.shared.isActive {
@@ -1870,20 +1896,25 @@ public final class RelocViewModel: ObservableObject {
         guard let pending = pendingLocation else { return }
         let previousTarget = targetLocation
         let wasConfirmed = isAccessoryLocationConfirmed
+        let wasDistant = isDistantFromRealLocation
         let jumpMeters = RouteGeometry.distanceMeters(
             lat1: previousTarget.latitude,
             lon1: previousTarget.longitude,
             lat2: pending.latitude,
             lon2: pending.longitude
         )
+        confirmedLivenessTask?.cancel()
+        confirmedLivenessTask = nil
         isAccessoryLocationConfirmed = false
-        consecutiveLockLossCount = 0
+        snapshot.subscriptionPacketsAcknowledged = 0
+        resetLockConfirmationTracking(advanceEpoch: true)
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
         lastAutoReconnectAt = 0
         pendingLocation = nil
         targetLocation = pending
-        session?.notifyLocationUpdated(resetKalman: wasConfirmed && jumpMeters > 80.0, burstSeconds: 15.0)
+        let shouldEmitVoidReset = wasConfirmed && jumpMeters > 80.0 && !wasDistant && !isDistantFromRealLocation
+        session?.notifyLocationUpdated(resetKalman: shouldEmitVoidReset, burstSeconds: 15.0)
         persistActiveTargetNameIfApplicable()
         persistActiveTargetAddressIfApplicable()
         recordRecent(name: selectedPlaceName, subtitle: selectedPlaceAddress, location: targetLocation)
@@ -2656,7 +2687,8 @@ public final class RelocViewModel: ObservableObject {
         )
 
         isAccessoryLocationConfirmed = false
-        consecutiveLockLossCount = 0
+        lastAccessoryTelemetryUptime = 0
+        resetLockConfirmationTracking(advanceEpoch: true)
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
         isLocationRefreshGuideActive = false
@@ -2694,6 +2726,15 @@ public final class RelocViewModel: ObservableObject {
                         || self.snapshot.activeSentences != snap.activeSentences
                         || self.snapshot.lastError != snap.lastError
 
+                    if snap.isRunning && (!snap.authenticated || snap.activeSentences.isEmpty) && self.isAccessoryLocationConfirmed {
+                        self.confirmedLivenessTask?.cancel()
+                        self.confirmedLivenessTask = nil
+                        self.isAccessoryLocationConfirmed = false
+                        self.resetLockConfirmationTracking(advanceEpoch: true)
+                        self.resetDeadReckoningTracker()
+                        self.session?.markCoreLocationConfirmed(false)
+                    }
+
                     if self.isAppInForeground || stateChanged || !self.isAccessoryLocationConfirmed {
                         self.pendingBackgroundSnapshot = nil
                         self.snapshot = snap
@@ -2726,6 +2767,8 @@ public final class RelocViewModel: ObservableObject {
                             self.coreLocation.stop()
                         }
                         self.isAccessoryLocationConfirmed = false
+                        self.resetLockConfirmationTracking(advanceEpoch: false)
+                        self.resetDeadReckoningTracker()
                         self.needsLocationServiceRefresh = false
                         self.injectionPhase = .idle
                         if self.isLocationRefreshGuideActive {
@@ -2797,7 +2840,7 @@ public final class RelocViewModel: ObservableObject {
             onReconnecting: { [weak self] in
                 Task { @MainActor in
                     guard let self, self.session?.id == sessionID else { return }
-                    self.keepAlive.beginTransientBackgroundBridge(reason: "Reloc.Reconnect")
+                    self.handleSessionReconnecting()
                 }
             }
         )
@@ -2826,8 +2869,9 @@ public final class RelocViewModel: ObservableObject {
         coreLocation.setExternalFeedActive(false)
         snapshot.isRunning = false
         snapshot.activeSentences = []
+        snapshot.subscriptionPacketsAcknowledged = 0
         isAccessoryLocationConfirmed = false
-        consecutiveLockLossCount = 0
+        resetLockConfirmationTracking(advanceEpoch: false)
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
         injectionPhase = .idle
@@ -3014,6 +3058,10 @@ public final class RelocViewModel: ObservableObject {
         subscriptionPulseTask = nil
         lockWatchdogTask?.cancel()
         lockWatchdogTask = nil
+        confirmedLivenessTask?.cancel()
+        confirmedLivenessTask = nil
+        cooldownSubscriptionRetryTask?.cancel()
+        cooldownSubscriptionRetryTask = nil
         postRefreshRecoveryTask?.cancel()
         postRefreshRecoveryTask = nil
         unexpectedStopRecoveryTask?.cancel()
@@ -3024,6 +3072,40 @@ public final class RelocViewModel: ObservableObject {
         locationStopDebounceTask = nil
         locationRefreshSawDisabled = false
         locationRefreshRecoveryTriggered = false
+    }
+
+    private func handleSessionReconnecting() {
+        guard snapshot.isRunning else { return }
+        keepAlive.beginTransientBackgroundBridge(reason: "Reloc.Reconnect")
+        confirmedLivenessTask?.cancel()
+        confirmedLivenessTask = nil
+        cooldownSubscriptionRetryTask?.cancel()
+        cooldownSubscriptionRetryTask = nil
+        if !isLocationRefreshGuideActive {
+            subscriptionPulseTask?.cancel()
+            subscriptionPulseTask = nil
+            lockWatchdogTask?.cancel()
+            lockWatchdogTask = nil
+            unexpectedStopRecoveryTask?.cancel()
+            unexpectedStopRecoveryTask = nil
+        }
+        let wasConfirmed = isAccessoryLocationConfirmed
+        isAccessoryLocationConfirmed = false
+        snapshot.linkReady = false
+        snapshot.identified = false
+        snapshot.authenticated = false
+        snapshot.activeSentences = []
+        snapshot.subscriptionPacketsAcknowledged = 0
+        resetLockConfirmationTracking(advanceEpoch: true)
+        resetDeadReckoningTracker()
+        session?.markCoreLocationConfirmed(false)
+        if wasConfirmed {
+            appendEvent(ProtocolEvent(
+                name: "accessory_lock_cleared_on_reconnect",
+                detail: "{\"event\":\"accessory_lock_cleared_on_reconnect\"}"
+            ))
+        }
+        updateInjectionPhase()
     }
 
     private func canTriggerAutoReconnect() -> Bool {
@@ -3053,6 +3135,8 @@ public final class RelocViewModel: ObservableObject {
         // 3: hard CoreLocation pulse
         // 4: cooldown-guarded iAP2 link reconnect to clear stale `iap2d` state, then surface 1-tap refresh.
         subscriptionPulseTask?.cancel()
+        cooldownSubscriptionRetryTask?.cancel()
+        cooldownSubscriptionRetryTask = nil
         subscriptionPulseTask = Task { @MainActor [weak self] in
             for attempt in 1...3 {
                 let delayNs: UInt64 = attempt == 1 ? 1_500_000_000 : 2_000_000_000
@@ -3083,6 +3167,23 @@ public final class RelocViewModel: ObservableObject {
                 self.session?.requestLinkReconnect(reason: "waiting_subscription_timeout")
             } else {
                 self.needsLocationServiceRefresh = true
+                let elapsed = ProcessInfo.processInfo.systemUptime - self.lastAutoReconnectAt
+                let remaining = max(2.0, self.autoReconnectCooldownSeconds - elapsed + 0.5)
+                self.cooldownSubscriptionRetryTask?.cancel()
+                self.cooldownSubscriptionRetryTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                    guard !Task.isCancelled,
+                          let self,
+                          self.snapshot.isRunning,
+                          !self.isLocationRefreshGuideActive,
+                          self.snapshot.activeSentences.isEmpty else { return }
+                    self.lastAutoReconnectAt = ProcessInfo.processInfo.systemUptime
+                    self.appendEvent(ProtocolEvent(
+                        name: "auto_subscription_reconnect",
+                        detail: "{\"event\":\"auto_subscription_reconnect\",\"reason\":\"cooldown_retry\"}"
+                    ))
+                    self.session?.requestLinkReconnect(reason: "waiting_subscription_cooldown_retry")
+                }
             }
         }
     }
@@ -3090,10 +3191,15 @@ public final class RelocViewModel: ObservableObject {
     private func handleLocationSubscribed() {
         subscriptionPulseTask?.cancel()
         subscriptionPulseTask = nil
+        cooldownSubscriptionRetryTask?.cancel()
+        cooldownSubscriptionRetryTask = nil
         unexpectedStopRecoveryTask?.cancel()
         unexpectedStopRecoveryTask = nil
         locationStopDebounceTask?.cancel()
         locationStopDebounceTask = nil
+        if !isAccessoryLocationConfirmed {
+            resetLockConfirmationTracking(advanceEpoch: true)
+        }
         updateInjectionPhase()
 
         if isLocationRefreshGuideActive {
@@ -3117,8 +3223,13 @@ public final class RelocViewModel: ObservableObject {
     }
 
     private func handleLocationStoppedBySystem() {
+        confirmedLivenessTask?.cancel()
+        confirmedLivenessTask = nil
+        lockWatchdogTask?.cancel()
+        lockWatchdogTask = nil
         isAccessoryLocationConfirmed = false
-        consecutiveLockLossCount = 0
+        snapshot.subscriptionPacketsAcknowledged = 0
+        resetLockConfirmationTracking(advanceEpoch: true)
         resetDeadReckoningTracker()
         session?.markCoreLocationConfirmed(false)
         updateInjectionPhase()
@@ -3197,10 +3308,161 @@ public final class RelocViewModel: ObservableObject {
         }
     }
 
+    private func resetLockConfirmationTracking(advanceEpoch: Bool = true) {
+        consecutiveLockConfirmCount = 0
+        lastConfirmSampleTimestamp = nil
+        lastConfirmSampleUptime = 0
+        consecutiveLockLossCount = 0
+        if advanceEpoch {
+            lockEpochStartDate = Date()
+        }
+    }
+
     private func resetDeadReckoningTracker() {
         lastAccessoryVerticalAccuracy = nil
         consecutiveVertAccIncreases = 0
         lastAccessoryReportedCoordinate = nil
+        freezeAnchorCoordinate = nil
+        frozenHighVertAccStreak = 0
+        consecutivePinnedWhileMovingCount = 0
+    }
+
+    /// Low-wakeup two-stage liveness monitor active while `isAccessoryLocationConfirmed == true`.
+    /// Sleeps dynamically to the next deadline instead of fixed polling, enforces callback liveness in
+    /// foreground and active moving sessions (route/joystick), and leaves screen-locked stationary
+    /// background sessions to `BackgroundKeepAlive`'s native 30s watchdog so `v1.2.1` smooth
+    /// micro-jitter and 15x snapshot throttling remain undisturbed.
+    private func scheduleConfirmedLivenessWatchdog(immediateProbe: Bool = false) {
+        confirmedLivenessTask?.cancel()
+        confirmedLivenessTask = Task { @MainActor [weak self] in
+            var runImmediateProbe = immediateProbe
+            while !Task.isCancelled {
+                guard let self,
+                      self.snapshot.isRunning,
+                      self.isAccessoryLocationConfirmed,
+                      !self.isLocationRefreshGuideActive else { return }
+
+                if !self.snapshot.authenticated || self.snapshot.activeSentences.isEmpty {
+                    self.demoteConfirmedLockDueToStall(reason: "subscription_inactive")
+                    return
+                }
+
+                let isMovingSession = self.isRouteSessionActive || self.isJoystickSessionActive
+                let shouldEnforceCallbackLiveness = self.isAppInForeground || isMovingSession
+
+                var silentElapsedForLog: TimeInterval = 0
+                if !runImmediateProbe {
+                    if !shouldEnforceCallbackLiveness {
+                        try? await Task.sleep(nanoseconds: 15_000_000_000)
+                        continue
+                    }
+
+                    let silentLimit = (isMovingSession && !self.isAppInForeground)
+                        ? max(20.0, self.intervalSeconds * 2.5 + 10.0)
+                        : max(12.0, self.intervalSeconds * 2.2 + 5.0)
+                    let nowUptime = ProcessInfo.processInfo.systemUptime
+                    let silentElapsed = self.lastAccessoryTelemetryUptime > 0
+                        ? (nowUptime - self.lastAccessoryTelemetryUptime)
+                        : (silentLimit + 1.0)
+                    let latestTimestampStale: Bool = {
+                        guard let raw = self.coreLocation.latestRaw else { return true }
+                        return abs(raw.timestamp.timeIntervalSinceNow) >= silentLimit
+                    }()
+
+                    if silentElapsed < silentLimit && !latestTimestampStale {
+                        let waitSeconds = max(2.0, silentLimit - silentElapsed + 0.25)
+                        try? await Task.sleep(nanoseconds: UInt64(waitSeconds * 1_000_000_000))
+                        continue
+                    }
+                    silentElapsedForLog = silentElapsed
+                } else {
+                    let nowUptime = ProcessInfo.processInfo.systemUptime
+                    silentElapsedForLog = self.lastAccessoryTelemetryUptime > 0
+                        ? (nowUptime - self.lastAccessoryTelemetryUptime)
+                        : 0
+                }
+
+                let wasImmediate = runImmediateProbe
+                runImmediateProbe = false
+
+                guard !Task.isCancelled,
+                      self.snapshot.isRunning,
+                      self.isAccessoryLocationConfirmed,
+                      !self.isLocationRefreshGuideActive else { return }
+
+                if !self.snapshot.authenticated || self.snapshot.activeSentences.isEmpty {
+                    self.demoteConfirmedLockDueToStall(reason: "subscription_inactive")
+                    return
+                }
+                guard self.isAppInForeground || self.isRouteSessionActive || self.isJoystickSessionActive else {
+                    continue
+                }
+
+                // Stage A: Non-destructive probe to distinguish coalesced stationary updates from a genuine stall.
+                let probeStartUptime = ProcessInfo.processInfo.systemUptime
+                self.appendEvent(ProtocolEvent(
+                    name: "confirmed_lock_liveness_probe",
+                    detail: String(
+                        format: "{\"event\":\"confirmed_lock_liveness_probe\",\"silent_s\":%.1f,\"foreground_resume\":%@}",
+                        silentElapsedForLog,
+                        wasImmediate ? "true" : "false"
+                    )
+                ))
+                self.session?.triggerFastBurst(seconds: 6.0)
+                self.keepAlive.nudgeLocationSubscription()
+
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                guard !Task.isCancelled,
+                      self.snapshot.isRunning,
+                      self.isAccessoryLocationConfirmed,
+                      !self.isLocationRefreshGuideActive else { return }
+
+                if !self.snapshot.authenticated || self.snapshot.activeSentences.isEmpty {
+                    self.demoteConfirmedLockDueToStall(reason: "subscription_inactive")
+                    return
+                }
+                guard self.isAppInForeground || self.isRouteSessionActive || self.isJoystickSessionActive else {
+                    continue
+                }
+
+                let receivedFreshAccessoryCallback = self.lastAccessoryTelemetryUptime >= probeStartUptime
+                    && (self.coreLocation.latestRaw?.isProducedByAccessory == true)
+                    && abs((self.coreLocation.latestRaw?.timestamp ?? .distantPast).timeIntervalSinceNow) < 10.0
+
+                if !receivedFreshAccessoryCallback {
+                    // Stage B: Confirmed silent callback stall -> demote false lock & run auto-recovery.
+                    self.demoteConfirmedLockDueToStall(reason: "telemetry_callback_stalled")
+                    return
+                }
+            }
+        }
+    }
+
+    private func demoteConfirmedLockDueToStall(reason: String) {
+        guard isAccessoryLocationConfirmed else { return }
+        confirmedLivenessTask?.cancel()
+        confirmedLivenessTask = nil
+        isAccessoryLocationConfirmed = false
+        resetLockConfirmationTracking(advanceEpoch: true)
+        resetDeadReckoningTracker()
+        session?.markCoreLocationConfirmed(false)
+        appendEvent(ProtocolEvent(
+            name: "accessory_lock_lost",
+            detail: "{\"event\":\"accessory_lock_lost\",\"reason\":\"\(reason)\"}",
+            isError: true
+        ))
+        if snapshot.isRunning && !isLocationRefreshGuideActive {
+            if snapshot.activeSentences.isEmpty {
+                if snapshot.authenticated {
+                    handleSessionAuthenticated(forceRestartLocation: false)
+                }
+            } else {
+                session?.triggerFastBurst(seconds: 20.0)
+                keepAlive.nudgeLocationSubscription()
+                scheduleLockWatchdog()
+            }
+        }
+        updateInjectionPhase()
     }
 
     private func evaluateCoreLocationConfirmation(_ telemetry: LiveLocationTelemetry?) {
@@ -3282,44 +3544,107 @@ public final class RelocViewModel: ObservableObject {
         let targetCL = CLLocation(latitude: expectedLoc.latitude, longitude: expectedLoc.longitude)
         let reportedCL = CLLocation(latitude: telemetry.latitude, longitude: telemetry.longitude)
         let distance = targetCL.distance(from: reportedCL)
-        let isFreshFix = abs(telemetry.timestamp.timeIntervalSinceNow) < 10.0
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        let isWithinRecentWindow = abs(telemetry.timestamp.timeIntervalSinceNow) < 10.0
+        let isAfterEpochStart = isAccessoryLocationConfirmed
+            || telemetry.timestamp >= lockEpochStartDate.addingTimeInterval(-1.0)
+        let isFreshFix = isWithinRecentWindow && isAfterEpochStart
 
-        // Detect iOS `locationd` @ClxADL dead-reckoning propagation when `CLNmeaScreener` rejects NMEA:
-        // locationd keeps emitting `isProducedByAccessory == true` at the frozen prior coordinate while
-        // `verticalAccuracy` inflates monotonically (~0.5 m/s) past 20 m.
+        // Multi-signal detection for iOS `locationd` @ClxADL dead-reckoning freeze when `CLNmeaScreener`
+        // rejects external NMEA:
+        // 1. Anchor-based displacement resists sub-meter stationary 0.1 kt noise resets;
+        // 2. Detects both monotonic `verticalAccuracy` inflation (>=20 m) and high-ceiling plateaus (>=22 m);
+        // 3. Detects active route/joystick motion where expected target pulls away while reported fix stays pinned.
         var isDeadReckoningFrozen = false
         if telemetry.isProducedByAccessory == true {
-            let movedMeters: Double
-            if let prevCoord = lastAccessoryReportedCoordinate {
-                movedMeters = RouteGeometry.distanceMeters(
-                    lat1: prevCoord.latitude,
-                    lon1: prevCoord.longitude,
-                    lat2: telemetry.latitude,
-                    lon2: telemetry.longitude
-                )
-            } else {
-                movedMeters = 0.0
+            if isWithinRecentWindow {
+                lastAccessoryTelemetryUptime = nowUptime
             }
-            let moveFloorMeters = (isRouteSessionActive || isJoystickSessionActive) ? 0.5 : 1.5
-            if movedMeters >= moveFloorMeters {
+            let curCoord = CLLocationCoordinate2D(latitude: telemetry.latitude, longitude: telemetry.longitude)
+            let isActivelyMovingSession: Bool
+            let activeExpectedSpeedMps: Double
+            if isRouteSessionActive {
+                let waiting = session?.isTrajectoryWaitingForLock() ?? true
+                let liveProg = pendingBackgroundTrajectoryProgress ?? trajectoryProgress
+                if !waiting, let prog = liveProg, !prog.isPaused && !prog.isCompleted && !prog.isBriefStopping {
+                    isActivelyMovingSession = prog.currentSpeedMps >= 1.0
+                    activeExpectedSpeedMps = prog.currentSpeedMps
+                } else {
+                    isActivelyMovingSession = false
+                    activeExpectedSpeedMps = 0.0
+                }
+            } else if isJoystickSessionActive {
+                let waiting = session?.isTrajectoryWaitingForLock() ?? true
+                let liveJoy = pendingBackgroundJoystickProgress ?? joystickProgress
+                if !waiting, let joy = liveJoy, joy.isMoving {
+                    isActivelyMovingSession = joy.currentSpeedMps >= 1.0
+                    activeExpectedSpeedMps = joy.currentSpeedMps
+                } else {
+                    isActivelyMovingSession = false
+                    activeExpectedSpeedMps = 0.0
+                }
+            } else {
+                isActivelyMovingSession = false
+                activeExpectedSpeedMps = 0.0
+            }
+
+            let anchor = freezeAnchorCoordinate ?? lastAccessoryReportedCoordinate ?? curCoord
+            if freezeAnchorCoordinate == nil {
+                freezeAnchorCoordinate = anchor
+            }
+            let distFromAnchor = RouteGeometry.distanceMeters(
+                lat1: anchor.latitude,
+                lon1: anchor.longitude,
+                lat2: curCoord.latitude,
+                lon2: curCoord.longitude
+            )
+            let anchorResetMeters = (isRouteSessionActive || isJoystickSessionActive) ? 1.5 : 3.0
+            let vertAccHealthyRecovery = telemetry.verticalAccuracy >= 0 && telemetry.verticalAccuracy < 12.0
+
+            if distFromAnchor >= anchorResetMeters {
+                freezeAnchorCoordinate = curCoord
+                consecutivePinnedWhileMovingCount = 0
                 consecutiveVertAccIncreases = 0
-            } else if telemetry.verticalAccuracy >= 0, let prevVert = lastAccessoryVerticalAccuracy {
-                if telemetry.verticalAccuracy > prevVert + 0.05 {
-                    consecutiveVertAccIncreases += 1
-                } else if telemetry.verticalAccuracy < prevVert - 0.1 {
-                    consecutiveVertAccIncreases = 0
+                frozenHighVertAccStreak = 0
+            } else {
+                if isActivelyMovingSession && distance >= max(20.0, activeExpectedSpeedMps * 2.5) {
+                    consecutivePinnedWhileMovingCount += 1
+                } else {
+                    consecutivePinnedWhileMovingCount = 0
+                }
+
+                if telemetry.verticalAccuracy >= 0, let prevVert = lastAccessoryVerticalAccuracy {
+                    if telemetry.verticalAccuracy > prevVert + 0.05 {
+                        consecutiveVertAccIncreases += 1
+                    } else if telemetry.verticalAccuracy < prevVert - 0.1 {
+                        consecutiveVertAccIncreases = 0
+                    }
+
+                    if telemetry.verticalAccuracy >= 22.0 && telemetry.verticalAccuracy >= prevVert - 0.05 {
+                        frozenHighVertAccStreak += 1
+                    } else if telemetry.verticalAccuracy < 18.0 {
+                        frozenHighVertAccStreak = 0
+                    }
                 }
             }
+            if vertAccHealthyRecovery {
+                frozenHighVertAccStreak = 0
+            }
             lastAccessoryVerticalAccuracy = telemetry.verticalAccuracy >= 0 ? telemetry.verticalAccuracy : nil
-            lastAccessoryReportedCoordinate = CLLocationCoordinate2D(latitude: telemetry.latitude, longitude: telemetry.longitude)
-            if consecutiveVertAccIncreases >= 6 && telemetry.verticalAccuracy >= 20.0 {
+            lastAccessoryReportedCoordinate = curCoord
+
+            let vertInflationFrozen = consecutiveVertAccIncreases >= 6 && telemetry.verticalAccuracy >= 20.0
+            let vertPlateauFrozen = frozenHighVertAccStreak >= 6 && telemetry.verticalAccuracy >= 22.0
+            let motionPinnedFrozen = consecutivePinnedWhileMovingCount >= 5
+            if vertInflationFrozen || vertPlateauFrozen || motionPinnedFrozen {
                 isDeadReckoningFrozen = true
             }
         } else {
             resetDeadReckoningTracker()
         }
 
-        // Tight distance thresholds prevent stale dead-reckoned pins from falsely confirming a route.
+        // Tight distance thresholds prevent stale dead-reckoned pins from falsely confirming a route
+        // or short-range fixed-point relocation (25m acquire / 35m steady-state hysteresis).
         // Use the live (unthrottled) progress while backgrounded so high-speed driving/cycling
         // doesn't fall back to a stale foreground speed and falsely trigger lock loss.
         let maxDistanceMeters: Double
@@ -3344,26 +3669,51 @@ public final class RelocViewModel: ObservableObject {
                 maxDistanceMeters = 55.0
             }
         } else {
-            maxDistanceMeters = 80.0
+            maxDistanceMeters = isAccessoryLocationConfirmed ? 35.0 : 25.0
         }
 
-        let hasFreshSessionPackets = isAccessoryLocationConfirmed || snapshot.packetsAcknowledged >= 2
-        let confirmed = !snapshot.activeSentences.isEmpty
+        let hasFreshSessionPackets = isAccessoryLocationConfirmed || snapshot.subscriptionPacketsAcknowledged >= 2
+        let rawCandidateConfirmed = !snapshot.activeSentences.isEmpty
             && hasFreshSessionPackets
             && isFreshFix
             && (telemetry.isProducedByAccessory == true)
             && !isDeadReckoningFrozen
             && distance < maxDistanceMeters
 
-        if confirmed {
-            consecutiveLockLossCount = 0
-        } else if isAccessoryLocationConfirmed {
-            consecutiveLockLossCount += 1
-            // Tolerate brief transient lag on tight turns (3 misses while still accessory-sourced;
-            // 2 misses if internal GPS took over; immediate hold if @ClxADL dead-reckoning froze).
-            let requiredMisses = (telemetry.isProducedByAccessory == true) ? 3 : 2
-            if !isDeadReckoningFrozen && consecutiveLockLossCount < requiredMisses {
-                return
+        let confirmed: Bool
+        if isAccessoryLocationConfirmed {
+            if rawCandidateConfirmed {
+                consecutiveLockLossCount = 0
+                confirmed = true
+            } else {
+                consecutiveLockLossCount += 1
+                // Tolerate brief transient lag on tight turns (3 misses while still accessory-sourced;
+                // 2 misses if internal GPS took over; immediate hold if @ClxADL dead-reckoning froze).
+                let requiredMisses = (telemetry.isProducedByAccessory == true) ? 3 : 2
+                if !isDeadReckoningFrozen && consecutiveLockLossCount < requiredMisses {
+                    return
+                }
+                confirmed = false
+            }
+        } else {
+            if rawCandidateConfirmed {
+                let sampleAdvanced: Bool
+                if let prevTS = lastConfirmSampleTimestamp {
+                    sampleAdvanced = telemetry.timestamp > prevTS || (nowUptime - lastConfirmSampleUptime) >= 0.18
+                } else {
+                    sampleAdvanced = true
+                }
+                if sampleAdvanced {
+                    consecutiveLockConfirmCount += 1
+                    lastConfirmSampleTimestamp = telemetry.timestamp
+                    lastConfirmSampleUptime = nowUptime
+                }
+                confirmed = (consecutiveLockConfirmCount >= 2)
+            } else {
+                consecutiveLockConfirmCount = 0
+                lastConfirmSampleTimestamp = nil
+                lastConfirmSampleUptime = 0
+                confirmed = false
             }
         }
 
@@ -3372,6 +3722,8 @@ public final class RelocViewModel: ObservableObject {
             isAccessoryLocationConfirmed = confirmed
             session?.markCoreLocationConfirmed(confirmed)
             if confirmed {
+                consecutiveLockConfirmCount = 0
+                consecutiveLockLossCount = 0
                 needsLocationServiceRefresh = false
                 lockWatchdogTask?.cancel()
                 lockWatchdogTask = nil
@@ -3394,21 +3746,27 @@ public final class RelocViewModel: ObservableObject {
                         message: L10n.format("pip.finish.succeeded.message", selectedPlaceName)
                     )
                 }
-            } else if wasConfirmed && !isLocationRefreshGuideActive && !snapshot.activeSentences.isEmpty {
-                // Mid-session lock drift or `CLNmeaScreener` dead-reckoning freeze: hold trajectory,
-                // burst valid NMEA, and surface refresh banner immediately if screening blocked updates.
-                let reason = isDeadReckoningFrozen ? "dead_reckoning_screening_block" : "coordinate_drift"
-                appendEvent(ProtocolEvent(
-                    name: "accessory_lock_lost",
-                    detail: String(format: "{\"event\":\"accessory_lock_lost\",\"reason\":\"%@\",\"distance_m\":%.1f,\"vert_acc_m\":%.1f}", reason, distance, telemetry.verticalAccuracy),
-                    isError: isDeadReckoningFrozen
-                ))
-                session?.triggerFastBurst(seconds: 20.0)
-                keepAlive.nudgeLocationSubscription()
-                if isDeadReckoningFrozen {
-                    needsLocationServiceRefresh = true
+                scheduleConfirmedLivenessWatchdog()
+            } else {
+                confirmedLivenessTask?.cancel()
+                confirmedLivenessTask = nil
+                resetLockConfirmationTracking(advanceEpoch: true)
+                if wasConfirmed && !isLocationRefreshGuideActive && !snapshot.activeSentences.isEmpty {
+                    // Mid-session lock drift or `CLNmeaScreener` dead-reckoning freeze: hold trajectory,
+                    // burst valid NMEA, and surface refresh banner immediately if screening blocked updates.
+                    let reason = isDeadReckoningFrozen ? "dead_reckoning_screening_block" : "coordinate_drift"
+                    appendEvent(ProtocolEvent(
+                        name: "accessory_lock_lost",
+                        detail: String(format: "{\"event\":\"accessory_lock_lost\",\"reason\":\"%@\",\"distance_m\":%.1f,\"vert_acc_m\":%.1f}", reason, distance, telemetry.verticalAccuracy),
+                        isError: isDeadReckoningFrozen
+                    ))
+                    session?.triggerFastBurst(seconds: 20.0)
+                    keepAlive.nudgeLocationSubscription()
+                    if isDeadReckoningFrozen {
+                        needsLocationServiceRefresh = true
+                    }
+                    scheduleLockWatchdog()
                 }
-                scheduleLockWatchdog()
             }
             updateInjectionPhase()
         } else if !confirmed && isDeadReckoningFrozen && !needsLocationServiceRefresh && !isLocationRefreshGuideActive {
@@ -3429,7 +3787,7 @@ public final class RelocViewModel: ObservableObject {
         }
         if isAccessoryLocationConfirmed {
             injectionPhase = .activeConfirmed
-        } else if !snapshot.activeSentences.isEmpty || snapshot.packetsAcknowledged > 0 {
+        } else if !snapshot.activeSentences.isEmpty || snapshot.subscriptionPacketsAcknowledged > 0 {
             injectionPhase = .injectingPendingLock
         } else if snapshot.authenticated {
             injectionPhase = .waitingSubscription
@@ -3503,6 +3861,7 @@ public final class RelocViewModel: ObservableObject {
             } else {
                 keepAlive.endTransientBackgroundBridge()
                 LocationRefreshPresenter.shared.stopTransientAudioKeepAlive()
+                scheduleConfirmedLivenessWatchdog()
             }
         }
         if wasRestoreGuide && !snapshot.isRunning {
@@ -4078,8 +4437,9 @@ public final class RelocViewModel: ObservableObject {
         coreLocation.setExternalFeedActive(false)
         snapshot.isRunning = false
         snapshot.activeSentences = []
+        snapshot.subscriptionPacketsAcknowledged = 0
         isAccessoryLocationConfirmed = false
-        consecutiveLockLossCount = 0
+        resetLockConfirmationTracking(advanceEpoch: false)
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
         injectionPhase = .idle

@@ -850,8 +850,8 @@ struct MapPickerView: View {
             return L10n.tr("map.status.confirmed")
         case .injectingPendingLock:
             return viewModel.needsLocationServiceRefresh
-                ? L10n.format("map.status.pending_refresh", viewModel.snapshot.packetsAcknowledged)
-                : L10n.format("map.status.switching", viewModel.snapshot.packetsAcknowledged)
+                ? L10n.format("map.status.pending_refresh", viewModel.snapshot.subscriptionPacketsAcknowledged)
+                : L10n.format("map.status.switching", viewModel.snapshot.subscriptionPacketsAcknowledged)
         case .waitingSubscription:
             return viewModel.needsLocationServiceRefresh ? L10n.tr("map.status.auth_refresh") : L10n.tr("map.status.auth_waking")
         case .connecting:

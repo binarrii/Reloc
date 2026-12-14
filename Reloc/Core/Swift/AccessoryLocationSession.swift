@@ -23,6 +23,7 @@ public struct SessionSnapshot: Equatable, Sendable {
     public var authenticated: Bool = false
     public var activeSentences: [UInt16] = []
     public var packetsAcknowledged: Int = 0
+    public var subscriptionPacketsAcknowledged: Int = 0
     public var lastError: String? = nil
 
     public init() {}
@@ -164,6 +165,15 @@ public final class AccessoryLocationSession {
             ?? false
     }
 
+    private func holdDriversForRelock() {
+        if trajectoryDriver?.holdForRelock() == true {
+            emitEvent("trajectory_held_for_relock")
+        }
+        if joystickDriver?.holdForRelock() == true {
+            emitEvent("joystick_held_for_relock")
+        }
+    }
+
     /// Updates whether iOS CoreLocation has confirmed `isProducedByAccessory == true` for the target.
     public func markCoreLocationConfirmed(_ confirmed: Bool) {
         stateLock.lock()
@@ -182,12 +192,7 @@ public final class AccessoryLocationSession {
             }
             sock?.nudge()
         } else {
-            if trajectoryDriver?.holdForRelock() == true {
-                emitEvent("trajectory_held_for_relock")
-            }
-            if joystickDriver?.holdForRelock() == true {
-                emitEvent("joystick_held_for_relock")
-            }
+            holdDriversForRelock()
         }
     }
 
@@ -294,6 +299,7 @@ public final class AccessoryLocationSession {
         fastBurstUntil = max(fastBurstUntil, Self.monotonicNow + burstSeconds)
         let sock = activeSocket
         stateLock.unlock()
+        holdDriversForRelock()
         sock?.nudge()
     }
 
@@ -427,15 +433,28 @@ public final class AccessoryLocationSession {
                         shouldReconnect = false
                     case .reconnectRequested(let reason, let count):
                         finalSnapshot.packetsAcknowledged = count
+                        finalSnapshot.linkReady = false
+                        finalSnapshot.identified = false
+                        finalSnapshot.authenticated = false
+                        finalSnapshot.activeSentences = []
+                        finalSnapshot.subscriptionPacketsAcknowledged = 0
                         consecutiveFailures = 0
                         reconnectDelay = 0.08
                         self.sleepCondition.lock()
                         self.wakeReconnectRequested = false
                         self.sleepCondition.unlock()
+                        self.holdDriversForRelock()
+                        self.onSnapshot(finalSnapshot)
                         self.onReconnecting?()
                         self.emitEvent("virtual_accessory_reconnecting", details: ["reason": reason])
                     case .recoverableError(let message, let didSendPackets, let count):
                         finalSnapshot.packetsAcknowledged = count
+                        finalSnapshot.linkReady = false
+                        finalSnapshot.identified = false
+                        finalSnapshot.authenticated = false
+                        finalSnapshot.activeSentences = []
+                        finalSnapshot.subscriptionPacketsAcknowledged = 0
+                        finalSnapshot.lastError = message
                         if didSendPackets {
                             consecutiveFailures = 0
                             reconnectDelay = 0.5
@@ -443,6 +462,8 @@ public final class AccessoryLocationSession {
                             consecutiveFailures += 1
                             reconnectDelay = min(30.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 6))))
                         }
+                        self.holdDriversForRelock()
+                        self.onSnapshot(finalSnapshot)
                         self.onReconnecting?()
                         self.emitEvent("virtual_accessory_reconnecting", details: [
                             "reason": message,
@@ -465,7 +486,13 @@ public final class AccessoryLocationSession {
                         finalSnapshot.lastError = message
                         shouldReconnect = false
                     } else {
+                        finalSnapshot.linkReady = false
+                        finalSnapshot.identified = false
+                        finalSnapshot.authenticated = false
+                        finalSnapshot.activeSentences = []
+                        finalSnapshot.subscriptionPacketsAcknowledged = 0
                         finalSnapshot.lastError = message
+                        self.holdDriversForRelock()
                         self.onSnapshot(finalSnapshot)
                         self.onReconnecting?()
                         reconnectDelay = min(30.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 6))))
@@ -607,6 +634,7 @@ public final class AccessoryLocationSession {
         var snapshot = initialSnapshot
         snapshot.isRunning = true
         snapshot.mode = configuration.mode
+        snapshot.subscriptionPacketsAcknowledged = 0
         let initialPacketCount = snapshot.packetsAcknowledged
         onSnapshot(snapshot)
 
@@ -626,6 +654,7 @@ public final class AccessoryLocationSession {
         pendingImmediateSend = false
         burstMotionPacketsRemaining = 0
         stateLock.unlock()
+        holdDriversForRelock()
 
         defer {
             link.close()
@@ -789,6 +818,7 @@ public final class AccessoryLocationSession {
                         stateLock.unlock()
                         triggerFastBurst(seconds: 15.0)
                         snapshot.activeSentences = activeSentences.sorted()
+                        snapshot.subscriptionPacketsAcknowledged = 0
                         onSnapshot(snapshot)
                         emitEvent("location_requested", details: [
                             "sentences": snapshot.activeSentences.map(Int.init),
@@ -804,6 +834,7 @@ public final class AccessoryLocationSession {
                         sawLocationStopped = true
                         activeSentences.removeAll()
                         snapshot.activeSentences = []
+                        snapshot.subscriptionPacketsAcknowledged = 0
                         onSnapshot(snapshot)
                         emitEvent("location_stopped")
                         onLocationStopped?()
@@ -827,6 +858,7 @@ public final class AccessoryLocationSession {
 
                     if shouldResetKalman {
                         lastSent.removeAll()
+                        snapshot.subscriptionPacketsAcknowledged = 0
                         telemetrySynthesizer.resetStationaryDrift()
                         let voidMap = NMEAGenerator.voidLocationSentences()
                         let voidOutgoing = activeSentences.sorted().compactMap { voidMap[$0] }
@@ -837,6 +869,7 @@ public final class AccessoryLocationSession {
                         }
                     } else if shouldSendImmediately {
                         lastSent.removeAll()
+                        snapshot.subscriptionPacketsAcknowledged = 0
                         telemetrySynthesizer.resetStationaryDrift()
                     }
 
@@ -931,11 +964,12 @@ public final class AccessoryLocationSession {
                         }
                         let hadError = snapshot.lastError != nil
                         snapshot.packetsAcknowledged += 1
+                        snapshot.subscriptionPacketsAcknowledged += 1
                         snapshot.lastError = nil
 
                         // During acquisition (unconfirmed), push every ACK to update the live status pill.
                         // Once confirmed in steady state, throttle pure counter updates to reduce main-thread wakeups.
-                        if !confirmed || hadError || snapshot.packetsAcknowledged == 1 || snapshot.packetsAcknowledged % 15 == 0 {
+                        if !confirmed || hadError || snapshot.subscriptionPacketsAcknowledged <= 2 || snapshot.packetsAcknowledged == 1 || snapshot.packetsAcknowledged % 15 == 0 {
                             onSnapshot(snapshot)
                         }
 
