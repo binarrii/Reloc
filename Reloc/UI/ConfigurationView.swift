@@ -480,7 +480,7 @@ struct ConfigurationView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let baseVersion = (version?.isEmpty == false ? version : nil) ?? "1.2.1"
         if let commit = gitCommitShortText {
-            return "\(baseVersion) · \(commit)"
+            return "\(baseVersion) (\(commit))"
         }
         return baseVersion
     }

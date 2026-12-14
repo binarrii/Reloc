@@ -72,7 +72,7 @@ fi
 
 COMMIT_PLIST="$(/usr/libexec/PlistBuddy -c "Print :RelocGitCommit" "$APP_PLIST" 2>/dev/null || true)"
 if [[ -n "$COMMIT_PLIST" ]]; then
-  echo "Built Reloc v${VERSION} · ${COMMIT_PLIST} (Build ${BUILD_NUM})"
+  echo "Built Reloc v${VERSION} (${COMMIT_PLIST}) · Build ${BUILD_NUM}"
 else
   echo "Built Reloc v${VERSION} (Build ${BUILD_NUM})"
 fi
