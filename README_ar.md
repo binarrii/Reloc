@@ -12,7 +12,7 @@
     <a href="#إشعار-توقف-التحديثات"><img src="https://img.shields.io/badge/الحالة-متوقف%20عن%20التحديث-6E7781?style=flat-square" height="20" /></a>
     <a href="#توافق-النظام"><img src="https://img.shields.io/badge/المنصة-iOS%20%7C%20iPadOS%2016.0%2B-0A84FF?style=flat-square" height="20" /></a>
     <a href="#البناء-من-المصدر"><img src="https://img.shields.io/badge/التقنية-Swift%20%7C%20ObjC-F05138?style=flat-square" height="20" /></a>
-    <a href="#إخلاء-المسؤولية-والترخيص"><img src="https://img.shields.io/badge/الترخيص-AGPL--3.0-red?style=flat-square" height="20" /></a>
+    <a href="#إخلاء-المسؤولية-والترخيص"><img src="https://img.shields.io/badge/الترخيص-MITNC--1.0-red?style=flat-square" height="20" /></a>
   </p>
 </div>
 
@@ -320,4 +320,4 @@ open Reloc.xcodeproj
 
 > **إخلاء المسؤولية**: هذا المشروع مخصص حصرًا لأغراض البحث في بروتوكولات اتصال الإكسسوار، وتصحيح أخطاء تطوير التطبيقات، واختبار الأتمتة. يتحمل المستخدم كامل المسؤولية عن الامتثال للقوانين واللوائح المحلية وشروط استخدام الخدمات المستهدفة. لا يتحمل المشروع أي مسؤولية عن أي تداعيات ناجمة عن إساءة استخدام البرنامج.
 
-يُوزَّع هذا المشروع وفق ترخيص **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)**؛ راجع [LICENSE](./LICENSE) للاطلاع على الشروط الكاملة. أي إصدار معدَّل يُوزَّع أو يُقدَّم كخدمة عبر الشبكة يستلزم نشر الكود المصدري الكامل المقابل تحت الترخيص ذاته AGPL-3.0.
+يُوزَّع هذا المشروع وفق ترخيص **MIT + NO CLAUDE License (`MITNC-1.0`، معرّف SPDX: `LicenseRef-MITNC-1.0`)**؛ راجع [LICENSE](./LICENSE) للاطلاع على الشروط الكاملة. يمنح الترخيص صلاحيات مرنة شبيهة بترخيص MIT للجميع باستثناء شركة Anthropic, PBC والجهات والأنظمة التابعة لها (انظر البند 2 من الترخيص)، مع التزام الإشعار وتمرير شرط الاستثناء إلى الأعمال المشتقة.

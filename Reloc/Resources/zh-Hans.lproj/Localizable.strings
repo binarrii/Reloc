@@ -466,7 +466,7 @@
 "settings.about.built" = "构建时间";
 "settings.about.unknown" = "未知";
 "settings.about.github" = "GitHub 开源仓库";
-"settings.about.footer" = "Reloc 基于 GNU AGPL-3.0 协议开源发布，仅供本机定位相关的应用开发与测试调试使用。";
+"settings.about.footer" = "Reloc 基于 MITNC-1.0 协议发布，仅供本机定位相关的应用开发与测试调试使用。";
 
 /* 定位服务快捷指令直达桥接 */
 "settings.shortcuts.bridge_title" = "「定位服务」一键直达配置";

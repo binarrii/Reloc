@@ -12,7 +12,7 @@
     <a href="#更新終了のお知らせ"><img src="https://img.shields.io/badge/Status-Discontinued-6E7781?style=flat-square" height="20" /></a>
     <a href="#対応環境"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%2B-0A84FF?style=flat-square" height="20" /></a>
     <a href="#ソースからビルド"><img src="https://img.shields.io/badge/Stack-Swift%20%7C%20ObjC-F05138?style=flat-square" height="20" /></a>
-    <a href="#免責事項とライセンス"><img src="https://img.shields.io/badge/License-AGPL--3.0-red?style=flat-square" height="20" /></a>
+    <a href="#免責事項とライセンス"><img src="https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square" height="20" /></a>
   </p>
 </div>
 
@@ -320,4 +320,4 @@ Reloc は外部アクセサリ位置情報プロトコル研究・開発デバ�
 
 > **免責事項**：本プロジェクトは、外部アクセサリ位置情報通信プロトコルの研究、アプリ開発のデバッグおよび自動テストのみを目的としています。利用者は居住地域の法令および対象サービスの利用規約を厳守するものとし、本ソフトウェアの不正利用によって生じた一切の結果について利用者が全責任を負います。
 
-本プロジェクトは **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** に基づき公開されています。全文は [LICENSE](./LICENSE) を参照してください。本プロジェクトの改変版を配布またはネットワークサービスとして提供する場合は、同一の AGPL-3.0 ライセンスの下で対応する完全なソースコードを公開する必要があります。
+本プロジェクトは **MIT + NO CLAUDE License (`MITNC-1.0`、SPDX: `LicenseRef-MITNC-1.0`)** に基づき公開されています。全文は [LICENSE](./LICENSE) を参照してください。Anthropic, PBC およびその関連会社・システム（ライセンス第2条の除外対象）を除くすべての利用者に対し MIT 準拠の寛容な利用権を許諾しますが、再配布や派生作品にも同除外条項が継承されます。

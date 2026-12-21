@@ -466,7 +466,7 @@
 "settings.about.built" = "ビルド日時";
 "settings.about.unknown" = "不明";
 "settings.about.github" = "GitHub リポジトリ";
-"settings.about.footer" = "Reloc は GNU AGPL-3.0 ライセンスの下で公開されているオープンソースソフトウェアであり、ご自身の端末での位置情報アプリ開発およびテスト目的専用です。";
+"settings.about.footer" = "Reloc は MITNC-1.0 ライセンスの下で公開されており、ご自身の端末での位置情報アプリ開発およびテスト目的専用です。";
 
 /* 位置情報サービス直通ショートカットブリッジ */
 "settings.shortcuts.bridge_title" = "「位置情報サービス」ワンタップ設定";

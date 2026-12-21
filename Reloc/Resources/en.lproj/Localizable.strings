@@ -466,7 +466,7 @@
 "settings.about.built" = "Built";
 "settings.about.unknown" = "Unknown";
 "settings.about.github" = "View on GitHub";
-"settings.about.footer" = "Reloc is open-source software licensed under GNU AGPL-3.0, intended solely for location-based app development and testing on your own device.";
+"settings.about.footer" = "Reloc is licensed under MITNC-1.0, intended solely for location-based app development and testing on your own device.";
 
 /* Location Services Shortcut Bridge */
 "settings.shortcuts.bridge_title" = "Location Services 1-Tap Bridge";

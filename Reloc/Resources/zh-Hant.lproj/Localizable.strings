@@ -466,7 +466,7 @@
 "settings.about.built" = "建置時間";
 "settings.about.unknown" = "未知";
 "settings.about.github" = "GitHub 開源儲存庫";
-"settings.about.footer" = "Reloc 依 GNU AGPL-3.0 授權條款開源發布，僅供本機定位相關的應用程式開發與測試除錯使用。";
+"settings.about.footer" = "Reloc 依 MITNC-1.0 授權條款發布，僅供本機定位相關的應用程式開發與測試除錯使用。";
 
 /* 定位服務捷徑直達橋接 */
 "settings.shortcuts.bridge_title" = "「定位服務」一鍵直達設定";

@@ -466,7 +466,7 @@
 "settings.about.built" = "تاريخ البناء";
 "settings.about.unknown" = "غير معروف";
 "settings.about.github" = "عرض على GitHub";
-"settings.about.footer" = "Reloc برنامج مفتوح المصدر مرخّص بموجب GNU AGPL-3.0، ومخصّص حصريًا لتطوير واختبار التطبيقات المعتمدة على الموقع على جهازك الخاص.";
+"settings.about.footer" = "Reloc مرخّص بموجب MITNC-1.0، ومخصّص حصريًا لتطوير واختبار التطبيقات المعتمدة على الموقع على جهازك الخاص.";
 
 /* جسر الاختصارات لخدمات الموقع */
 "settings.shortcuts.bridge_title" = "إعداد الانتقال المباشر إلى خدمات الموقع";

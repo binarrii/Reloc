@@ -12,7 +12,7 @@
     <a href="#停更说明"><img src="https://img.shields.io/badge/Status-Discontinued-6E7781?style=flat-square" height="20" /></a>
     <a href="#系统兼容性"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%2B-0A84FF?style=flat-square" height="20" /></a>
     <a href="#从源码构建"><img src="https://img.shields.io/badge/Stack-Swift%20%7C%20ObjC-F05138?style=flat-square" height="20" /></a>
-    <a href="#免责声明与许可证"><img src="https://img.shields.io/badge/License-AGPL--3.0-red?style=flat-square" height="20" /></a>
+    <a href="#免责声明与许可证"><img src="https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square" height="20" /></a>
   </p>
 </div>
 
@@ -320,4 +320,4 @@ Reloc 仅面向外设定位通信协议研究、应用开发调试与常规测�
 
 > **免责声明**：本项目仅用于外设定位通信协议研究、应用开发调试与自动化测试。使用者须严格遵守所在地区法律法规及目标服务的使用条款，因滥用本软件产生的一切后果由使用者自行承担。
 
-本项目依据 **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** 开源发布，完整条款请参阅 [LICENSE](./LICENSE)。任何基于本项目的修改版本在分发或通过网络提供交互服务时，均须在相同 AGPL-3.0 协议下公开完整对应源代码。
+本项目依据 **MIT + NO CLAUDE License (`MITNC-1.0`，SPDX：`LicenseRef-MITNC-1.0`)** 发布，完整条款请参阅 [LICENSE](./LICENSE)。除 Anthropic, PBC 及其关联方与旗下系统（详见许可证第 2 条排除条款）外，任何人均可按 MIT 风格宽松条款自由使用、修改与分发本项目，且衍生作品须保留该排除条款。

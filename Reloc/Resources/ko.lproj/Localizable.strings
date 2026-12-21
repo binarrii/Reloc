@@ -466,7 +466,7 @@
 "settings.about.built" = "빌드 일시";
 "settings.about.unknown" = "알 수 없음";
 "settings.about.github" = "GitHub 저장소";
-"settings.about.footer" = "Reloc은 GNU AGPL-3.0 라이선스로 배포되는 오픈소스 소프트웨어이며, 본인 기기에서의 위치 기반 앱 개발 및 테스트 목적으로만 제공됩니다.";
+"settings.about.footer" = "Reloc은 MITNC-1.0 라이선스로 배포되며, 본인 기기에서의 위치 기반 앱 개발 및 테스트 목적으로만 제공됩니다.";
 
 /* 위치 서비스 바로가기 단축어 브리지 */
 "settings.shortcuts.bridge_title" = "위치 서비스 원탭 바로가기 설정";
