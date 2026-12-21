@@ -116,8 +116,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.reloc.ios
-        MARKETING_VERSION: "1.2.1"
-        CURRENT_PROJECT_VERSION: "15"
+        MARKETING_VERSION: "1.2.2"
+        CURRENT_PROJECT_VERSION: "16"
         RELOC_BUILD_TIMESTAMP: ""
         RELOC_GIT_COMMIT: ""
         SWIFT_OBJC_BRIDGING_HEADER: Reloc/Core/ObjC/Reloc-Bridging-Header.h

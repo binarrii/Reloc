@@ -478,7 +478,7 @@ struct ConfigurationView: View {
     private var versionText: String {
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let baseVersion = (version?.isEmpty == false ? version : nil) ?? "1.2.1"
+        let baseVersion = (version?.isEmpty == false ? version : nil) ?? "1.2.2"
         if let commit = gitCommitShortText {
             return "\(baseVersion) (\(commit))"
         }
