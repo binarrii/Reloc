@@ -43,7 +43,7 @@
 | **Route Simulation** | Supports **Road Routing** (multi-waypoint road snapping with long-press drag adjustment), **Freehand Drawing** (single-finger track/park loop drawing with automatic smooth loop closure), and **GPX Import/Export** (GPX 1.0/1.1), plus **Mid-Route Start** (drag start progress slider to launch anywhere along a route); includes 4 presets (Walk / Run / Cycle / Drive), live speed control with **pace (`min/km`) display**, realistic pace fluctuation & corner deceleration, optional **brief traffic-light/rest stops**, Single / Round Trip / Closed Loop modes, and **auto-stop by target distance or lap count** |
 | **Virtual Joystick** | Dedicated **360° floating virtual joystick** free-roam mode with real-time steering, 4 speed presets plus continuous speed adjustment, and **heading-locked auto-cruise** (continues moving steadily in the locked direction even in the background) |
 | **Multi-Source Maps & Datum** | Defaults to native **Apple Maps (`MapKit`)** with accurate Mainland China polygon GCJ-02 ↔ WGS-84 bidirectional correction (zero shift in HK/MO/TW and overseas); includes API-key-free pure WGS-84 tile maps (**Esri Global Street / OpenStreetMap / Esri Global Satellite**); optional ±0.3 m smooth natural micro-jitter and toggleable Dynamic Island / status bar background indicator |
-| **On-Device Channel & Anti-Snapback** | Automatic exponential-backoff reconnection on local virtual accessory disconnects; **1-Tap Refresh Location Services** (floating PiP countdown with Auto 7s/18s or custom 7s/15s/30s); built-in safe anti-snapback proxy rules for Surge / Shadowrocket / Loon / Clash / Quantumult X (blocks Apple `gs-loc` & AutoNavi `bluedot` verification while keeping Maps & search intact) |
+| **On-Device Channel & Anti-Snapback** | Built-in **Airborne Anti-Screening Mode (`CLActivityType.airborne`, on by default)** & **Dual-SIM cellular handover shield**; automatic exponential-backoff reconnection on local virtual accessory disconnects; **1-Tap Refresh Location Services** (floating PiP countdown with Auto 7s/18s or custom 7s/15s/30s); built-in safe anti-snapback proxy rules for Surge / Shadowrocket / Loon / Clash / Quantumult X (blocks Apple `gs-loc`, `cl2.apple.com` cellular tiles & AutoNavi `bluedot` verification while keeping Maps & search intact) |
 | **Long-Running Background Keep-Alive** | Pure native background location mode (no silent audio conflicts or extra power drain), event-driven low-wakeup loop, monotonic clocks immune to wall-clock adjustments, and automatic recovery from transient disconnects or unexpected unsubscriptions |
 | **Shortcuts & Automation** | 4 native iOS **Apple Shortcuts (App Intents)**: **Start Virtual Location**, **Start Saved Route**, **Start Location at Coordinates** (WGS-84 / GCJ-02), and **Stop Virtual Location** (all with optional PiP refresh guide toggle); also supports `reloc://start`, `reloc://route`, `reloc://favorite`, and `reloc://stop` URL schemes |
 | **Data & Diagnostics** | Saved places with **group tags, keyword search, and full editing (coordinates / altitude / notes)**; **JSON full-library backup/migration with deduplicated merge import**; 6 built-in UI languages (EN / zh-Hans / zh-Hant / JA / KO / AR with full RTL layout); live `CoreLocation` telemetry dashboard and protocol logs |
@@ -91,29 +91,49 @@ Common standalone, non-jailbreak iOS location tools fall into three main technic
 
 ## Anti-Snapback Proxy Rules
 
-When simulating coordinates **>15 km** away from your real position (cross-city / cross-country), iOS `locationd` and map SDKs query Apple's `gs-loc` and AutoNavi's `bluedot` network location verification domains to cross-check nearby Wi-Fi networks and cell towers, which can cause `CLNmeaScreener` to reject incoming NMEA, freeze dead reckoning, or snap back to your real location.
+When simulating coordinates **>15 km** away from your real position (cross-city / cross-country) or running over active cellular data, iOS `locationd` and map SDKs query Apple's `gs-loc`, `cl2.apple.com` (cellular base-station tiles), and AutoNavi's `bluedot` verification domains to cross-check nearby Wi-Fi networks and cell towers, which can cause `CLNmeaScreener` to reject incoming NMEA, freeze dead reckoning, or snap back to your real location.
 
-Rejecting (`REJECT`) these 3 targeted rules in a proxy app significantly improves long-distance and long-running background stability **while keeping internet connectivity active without Airplane Mode**. You can copy or export ready-made module/plugin files directly inside Reloc under **Settings → Anti-Snapback Proxy Rules** (or via the **Proxy Rules** button on the >15 km warning banner), or add the rules below manually:
+Alongside the built-in **Airborne Anti-Screening Mode (`.airborne`, enabled by default)**, silently dropping (`REJECT-DROP`; `reject` in Quantumult X) these 4 targeted rules with IPv6/DNS hijack enabled further hardens cellular & long-distance stability **while keeping internet connectivity active without Airplane Mode**. You can copy or export ready-made module/plugin files directly inside Reloc under **Settings → Anti-Snapback Proxy Rules** (Surge includes an optional `include-all-networks` toggle with a CarPlay/AirDrop caveat), or add the rules below manually:
 
-**Surge (`.sgmodule`) / Shadowrocket (`.module`) / Loon (`.plugin`)**
+**Surge (`.sgmodule`)**
 
 ```ini
 #!name=Reloc Anti-Snapback
-#!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
+#!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+[General]
+ipv6 = true
+ipv6-vif = always
+hijack-dns = %APPEND% *:53
 
 [Rule]
-AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
+```
+
+**Shadowrocket (`.module`) / Loon (`.plugin`)**
+
+```ini
+#!name=Reloc Anti-Snapback
+#!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+[Rule]
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
 ```
 
 **Clash (Mihomo) / Stash**
 
 ```yaml
 rules:
-  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+  - DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
 ```
 
 **Quantumult X**
@@ -121,11 +141,12 @@ rules:
 ```ini
 [filter_local]
 host-wildcard, *gs-loc*apple*, reject
+host-suffix, cl2.apple.com, reject
 host-suffix, bluedot.is.autonavi.com, reject
 host-suffix, bluedot.is.autonavi.com.gds.alibabadns.com, reject
 ```
 
-> **Important**: These 3 rules narrowly target Apple `gs-loc` (via the `apple` + `gs-loc` compound condition) and AutoNavi `bluedot` verification suffixes. **Do NOT** blanket-block `ls.apple.com`, `autonavi.com`, or standalone `gs-loc` without `apple`, or map tiles, place search, and road routing may break. After enabling the rules, run one **1-Tap Refresh Location Services** cycle to flush any stale system cache.
+> **Important**: These 4 rules narrowly target Apple `gs-loc` (via the `apple` + `gs-loc` compound condition), Apple `cl2.apple.com` cellular tiles, and AutoNavi `bluedot` verification suffixes. **Do NOT** blanket-block `ls.apple.com`, `autonavi.com`, or standalone `gs-loc` without `apple`, or map tiles, place search, and road routing may break. After enabling the rules, run one **1-Tap Refresh Location Services** cycle to flush any stale system cache.
 
 ---
 

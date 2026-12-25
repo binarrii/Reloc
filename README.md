@@ -43,7 +43,7 @@
 | **轨迹模拟** | 支持 **贴路规划**（多途经点沿路规划、长按拖动途经点微调）、**手绘轨迹**（单指描画操场跑道/公园环线，靠近起点自动平滑闭合）与 **GPX 导入/导出**（GPX 1.0/1.1），支持 **中段起跑**（拖动起跑进度条从路线任意位置出发）；内置步行/跑步/骑行/驾车 4 档预设、实时调速与 **配速（min/km）显示**、拟真配速波动与转弯减速、可选 **模拟红绿灯/短暂停顿**；支持单次/折返/闭合循环及 **目标里程 / 目标圈数自动停止** |
 | **虚拟摇杆** | 独立 **360° 悬浮虚拟摇杆** 自由漫游模式，支持实时推杆转向、4 档快捷速度与自由调速，支持 **锁定航向自动巡航**（后台持续按锁定方向匀速行进） |
 | **多源地图与纠偏** | 默认使用 **Apple 地图（MapKit 原生）** 并内置精确中国大陆多边形 GCJ-02 ↔ WGS-84 双向纠偏（港澳台与海外零偏移）；同时内置免 API Key 的 **全球街道图（Esri） / OpenStreetMap / 全球卫星图** 纯原生 WGS-84 瓦片地图；可选 ±0.3 m 平滑自然微漂移与关闭灵动岛后台提示 |
-| **本机直连与防回弹** | 本机虚拟外设通道断线自动退避重连；提供 **一键刷新定位服务（画中画悬浮倒计时，支持自动 7s/18s 或自定义 7s/15s/30s）**；内置 Surge / Shadowrocket / Loon / Clash 安全防回弹代理规则（仅屏蔽 Apple `gs-loc` 与高德 `bluedot` 校验，保留地图与搜索） |
+| **本机直连与防回弹** | 默认启用 **航空级免筛查模式（`CLActivityType.airborne`）** 与 **双卡蜂窝切网前瞻护盾**；本机虚拟外设通道断线自动退避重连；提供 **一键刷新定位服务（画中画悬浮倒计时，支持自动 7s/18s 或自定义 7s/15s/30s）**；内置 Surge / Shadowrocket / Loon / Clash / Quantumult X 安全防回弹代理规则（仅屏蔽 Apple `gs-loc`、`cl2.apple.com` 基站瓦片与高德 `bluedot` 校验，保留地图与搜索） |
 | **长时后台保活** | 纯原生定位后台运行（无静默音频冲突与额外功耗）、事件驱动低唤醒循环、单调时钟防校时卡死、瞬态断线与意外退订自动退避自愈 |
 | **快捷指令与自动化** | 提供原生 Apple 快捷指令：**开始虚拟定位**、**开始收藏路线**、**指定坐标定位**（支持 WGS-84/GCJ-02）与 **关闭虚拟定位**（均支持开关画中画浮窗）；同时支持 `reloc://start`、`reloc://route`、`reloc://favorite`、`reloc://stop` URL Scheme |
 | **数据与实测** | 收藏夹支持 **分组标签、关键词搜索与完整编辑（坐标/海拔/备注）**；支持收藏与路线 **JSON 整库备份/迁移与去重合并导入**；内置简中、繁中、英、日、韩、阿 6 语切换（含阿拉伯语 RTL 适配）；内置 `CoreLocation` 实测面板与协议日志 |
@@ -91,29 +91,49 @@
 
 ## 远距离防回弹代理规则
 
-当模拟坐标与真实位置相距 **>15 km**（跨城 / 跨国）时，iOS `locationd` 与部分地图 SDK 会通过 Apple `gs-loc` 及高德 `bluedot` 网络定位校验域名查询附近 Wi-Fi / 基站数据库以复核位置，可能导致外设定位被 `CLNmeaScreener` 拦截、航位推算冻结或回弹。
+当模拟坐标与真实位置相距 **>15 km**（跨城 / 跨国）或长期处于蜂窝数据网络下时，iOS `locationd` 与部分地图 SDK 会通过 Apple `gs-loc`、`cl2.apple.com`（蜂窝基站定位瓦片）及高德 `bluedot` 网络定位校验域名查询附近 Wi-Fi / 基站数据库以复核位置，可能导致外设定位被 `CLNmeaScreener` 拦截、航位推算冻结或回弹。
 
-通过代理工具仅拒绝（`REJECT`）以下 3 条精准规则，即可在**保持正常联网、无需开启飞行模式**的前提下大幅提升远距离与长时后台会话稳定性。可在 App 内 **「设置 → 防回弹代理规则」**（或首页 >15 km 预警条右侧 **「代理规则」** 按钮）一键复制或导出模块文件，也可直接添加以下规则：
+除应用内默认开启的 **「蜂窝抗干扰模式（`.airborne` 免筛查）」** 外，通过代理工具精准静默丢弃（`REJECT-DROP`，Quantumult X 使用 `reject`）以下 4 条规则并开启 IPv6 / DNS 劫持，即可在**保持正常联网、无需开启飞行模式**的前提下进一步封堵蜂窝基站瓦片与运营商 DNS64 回退。可在 App 内 **「设置 → 防回弹代理规则」**（或首页 >15 km 预警条右侧 **「代理规则」** 按钮）一键复制或导出模块文件（Surge 支持按需勾选 `include-all-networks` 强力防漏开关，开启后可能影响无线 CarPlay / AirDrop），也可直接添加以下规则：
 
-**Surge（`.sgmodule`）/ Shadowrocket（`.module`）/ Loon（`.plugin`）**
+**Surge（`.sgmodule`）**
 
 ```ini
 #!name=Reloc Anti-Snapback
-#!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
+#!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+[General]
+ipv6 = true
+ipv6-vif = always
+hijack-dns = %APPEND% *:53
 
 [Rule]
-AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
+```
+
+**Shadowrocket（`.module`）/ Loon（`.plugin`）**
+
+```ini
+#!name=Reloc Anti-Snapback
+#!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+[Rule]
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
 ```
 
 **Clash (Mihomo) / Stash**
 
 ```yaml
 rules:
-  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+  - DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
 ```
 
 **Quantumult X**
@@ -121,11 +141,12 @@ rules:
 ```ini
 [filter_local]
 host-wildcard, *gs-loc*apple*, reject
+host-suffix, cl2.apple.com, reject
 host-suffix, bluedot.is.autonavi.com, reject
 host-suffix, bluedot.is.autonavi.com.gds.alibabadns.com, reject
 ```
 
-> **重要提示**：以上 3 条规则仅通过 `apple` + `gs-loc` 组合条件与高德 `bluedot` 后缀精准拦截网络定位复核请求；**切勿**整段屏蔽 `ls.apple.com`、`autonavi.com` 或单独拦截 `gs-loc` 关键词，否则可能影响地图底图加载、地点搜索与沿路规划。启用规则后，如系统已有旧网络缓存，配合执行一次「一键刷新定位服务」效果最佳。
+> **重要提示**：以上 4 条规则仅通过 `apple` + `gs-loc` 组合条件、`cl2.apple.com` 蜂窝基站瓦片域名与高德 `bluedot` 后缀精准拦截网络定位复核请求；**切勿**整段屏蔽 `ls.apple.com`、`autonavi.com` 或单独拦截 `gs-loc` 关键词，否则可能影响地图底图加载、地点搜索与沿路规划。启用规则后，如系统已有旧网络缓存，配合执行一次「一键刷新定位服务」效果最佳。
 
 ---
 

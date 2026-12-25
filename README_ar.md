@@ -43,7 +43,7 @@
 | **محاكاة المسار** | دعم **التخطيط على الطرق** (محطات متعددة مع سحب وإفلات للضبط الدقيق)، **الرسم اليدوي** (تخطيط مسار بإصبع واحد مع إغلاق تلقائي عند الاقتراب من نقطة البداية)، و**استيراد/تصدير GPX** (1.0/1.1)؛ دعم **البدء من منتصف المسار** عبر شريط تقدم قابل للسحب؛ أربعة أوضاع سرعة مسبقة (مشي/جري/دراجة/قيادة)، تعديل السرعة الحية مع عرض **الوتيرة (دقيقة/كم)**، تقلبات سرعة واقعية وتباطؤ عند المنعطفات، توقفات قصيرة اختيارية محاكاةً لإشارات المرور؛ أوضاع حلقة واحدة/ذهاب وإياب/مغلقة، مع **إيقاف تلقائي عند الوصول إلى مسافة أو عدد دورات مستهدف** |
 | **ذراع التحكم الحر** | وضع تجوّل حر بـ**ذراع تحكم عائم 360°**، دعم التوجيه الفوري وأربع سرعات مختصرة وتعديل حر، مع **قفل الاتجاه للسير الثابت التلقائي** (يتابع السير بالاتجاه المقفول حتى في الخلفية) |
 | **خرائط متعددة المصادر وتصحيح الإحداثيات** | افتراضيًا **خرائط Apple (MapKit الأصيل)** مع تصحيح دقيق GCJ-02 ↔ WGS-84 للصين البرية (بدون إزاحة خارجها)؛ إضافةً إلى بلاطات WGS-84 عالمية خالية من مفاتيح API: **الشوارع العالمية (Esri) / OpenStreetMap / الأقمار الصناعية العالمية**؛ دعم اختياري لانجراف سلس ±0.3 م وإخفاء مؤشر الجزيرة الديناميكية في الخلفية |
-| **الاتصال المباشر ومنع الارتداد** | إعادة اتصال تلقائية عند انقطاع قناة الإكسسوار الافتراضية؛ **تحديث بنقرة واحدة لخدمات الموقع** (عداد PiP عائم بـ 7 ث/18 ث تلقائي أو 7/15/30 ث مخصص)؛ قواعد وكيل منع ارتداد مدمجة وآمنة لـ Surge / Shadowrocket / Loon / Clash (تحجب تحقق Apple `gs-loc` وAutoNavi `bluedot` فقط مع الحفاظ على الخرائط والبحث) |
+| **الاتصال المباشر ومنع الارتداد** | وضع **مقاومة التداخل الخلوي (`CLActivityType.airborne`، مفعّل افتراضيًا)** و**درع تبديل الشبكات الخلوية ثنائي الشريحة**؛ إعادة اتصال تلقائية عند انقطاع قناة الإكسسوار الافتراضية؛ **تحديث بنقرة واحدة لخدمات الموقع** (عداد PiP عائم بـ 7 ث/18 ث تلقائي أو 7/15/30 ث مخصص)؛ قواعد وكيل منع ارتداد مدمجة وآمنة لـ Surge / Shadowrocket / Loon / Clash / Quantumult X (تحجب Apple `gs-loc` وبلاطات `cl2.apple.com` الخلوية وAutoNavi `bluedot` فقط مع الحفاظ على الخرائط والبحث) |
 | **الاستمرارية في الخلفية** | وضع خلفية قائم على تحديد الموقع الأصيل (بلا صوت صامت أو تعارضات)، حلقة أحداث منخفضة الاستيقاظ، ساعة رتيبة تمنع التجمد عند تغيير الوقت، استعادة ذاتية تلقائية من الانقطاعات العارضة |
 | **الاختصارات والأتمتة** | أربعة اختصارات Apple أصيلة: **بدء الموقع الافتراضي**، **بدء مسار محفوظ**، **تحديد موقع بإحداثيات** (WGS-84/GCJ-02)، و**إيقاف الموقع الافتراضي** (جميعها تدعم تبديل نافذة PiP)؛ دعم URL Scheme لـ `reloc://start`، `reloc://route`، `reloc://favorite`، `reloc://stop` |
 | **البيانات والقياس** | المفضلة تدعم **وسوم التجميع والبحث بالكلمات المفتاحية والتعديل الكامل** (إحداثيات/ارتفاع/ملاحظة)؛ نسخ احتياطية JSON شاملة قابلة للترحيل والاستيراد المدمج؛ واجهة قياس `CoreLocation` مباشرة وسجلات بروتوكول |
@@ -91,29 +91,49 @@
 
 ## قواعد وكيل منع الارتداد
 
-عند محاكاة موقع يبعد **أكثر من 15 كم** عن موقعك الحقيقي، يتحقق نظام `locationd` في iOS وبعض حزم الخرائط من الموقع عبر نطاقات التحقق الشبكي `gs-loc` التابعة لـ Apple و`bluedot` التابعة لـ AutoNavi لمطابقة شبكات Wi-Fi وأبراج الاتصال القريبة، مما قد يؤدي إلى حظر الإحداثيات أو تجمّدها أو ارتدادها.
+عند محاكاة موقع يبعد **أكثر من 15 كم** عن موقعك الحقيقي أو أثناء استخدام البيانات الخلوية، يتحقق نظام `locationd` في iOS وبعض حزم الخرائط من الموقع عبر نطاقات `gs-loc` و`cl2.apple.com` (بلاطات أبراج الاتصال الخلوية) التابعة لـ Apple و`bluedot` التابعة لـ AutoNavi، مما قد يؤدي إلى حظر الإحداثيات أو تجمّدها أو ارتدادها.
 
-حجب هذه القواعد الثلاث المحددة فقط عبر `REJECT` في تطبيق الوكيل يثبّت الجلسات بعيدة المدى وطويلة الأمد **مع إبقاء الاتصال بالإنترنت نشطًا ودون الحاجة إلى وضع الطيران**. يمكنك نسخ القواعد أو تصدير ملف الوحدة مباشرة من داخل التطبيق عبر **«الإعدادات ← قواعد وكيل منع الارتداد»** (أو زر **«قواعد الوكيل»** في شريط تحذير >15 كم)، أو إضافتها يدويًا كما يلي:
+إلى جانب **وضع مقاومة التداخل الخلوي (`.airborne`، مفعّل افتراضيًا)**، فإن إسقاط هذه القواعد الأربع المحددة بصمت عبر `REJECT-DROP` (و`reject` في Quantumult X) مع تفعيل اعتراض IPv6 وDNS يعزز استقرار الجلسات الخلوية وبعيدة المدى **مع إبقاء الاتصال بالإنترنت نشطًا ودون الحاجة إلى وضع الطيران**. يمكنك نسخ القواعد أو تصدير ملف الوحدة مباشرة من داخل التطبيق عبر **«الإعدادات ← قواعد وكيل منع الارتداد»** (مع خيار `include-all-networks` الإضافي في Surge)، أو إضافتها يدويًا كما يلي:
 
-**Surge (`.sgmodule`) / Shadowrocket (`.module`) / Loon (`.plugin`)**
+**Surge (`.sgmodule`)**
 
 ```ini
 #!name=Reloc Anti-Snapback
-#!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
+#!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+[General]
+ipv6 = true
+ipv6-vif = always
+hijack-dns = %APPEND% *:53
 
 [Rule]
-AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
+```
+
+**Shadowrocket (`.module`) / Loon (`.plugin`)**
+
+```ini
+#!name=Reloc Anti-Snapback
+#!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+[Rule]
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
 ```
 
 **Clash (Mihomo) / Stash**
 
 ```yaml
 rules:
-  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+  - DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
 ```
 
 **Quantumult X**
@@ -121,11 +141,12 @@ rules:
 ```ini
 [filter_local]
 host-wildcard, *gs-loc*apple*, reject
+host-suffix, cl2.apple.com, reject
 host-suffix, bluedot.is.autonavi.com, reject
 host-suffix, bluedot.is.autonavi.com.gds.alibabadns.com, reject
 ```
 
-> **ملاحظة مهمة**: تستهدف هذه القواعد الثلاث بدقة نطاقات Apple `gs-loc` (عبر شرط `apple` + `gs-loc` المركّب) ولواحق AutoNavi `bluedot` فقط. **لا تحجب `ls.apple.com` أو `autonavi.com` بالكامل**، وإلا قد تتأثر بلاطات الخرائط والبحث وتوجيه الطرق. بعد تفعيل القواعد، نفّذ تحديثًا واحدًا لخدمات الموقع لمسح أي ذاكرة مؤقتة قديمة.
+> **ملاحظة مهمة**: تستهدف هذه القواعد الأربع بدقة نطاقات Apple `gs-loc` (عبر شرط `apple` + `gs-loc` المركّب)، وبلاطات `cl2.apple.com` الخلوية، ولواحق AutoNavi `bluedot` فقط. **لا تحجب `ls.apple.com` أو `autonavi.com` بالكامل**، وإلا قد تتأثر بلاطات الخرائط والبحث وتوجيه الطرق. بعد تفعيل القواعد، نفّذ تحديثًا واحدًا لخدمات الموقع لمسح أي ذاكرة مؤقتة قديمة.
 
 ---
 

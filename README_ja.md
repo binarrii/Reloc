@@ -43,7 +43,7 @@
 | **ルートシミュレーション** | **道路ルート作成**（複数経由地の道路スナップ、長押しドラッグで微調整）、**手描きルート**（1本指でトラック／公園周回を描画し始点付近で自動ループ閉合）、**GPX インポート／エクスポート**（GPX 1.0/1.1）に対応。**途中地点からの開始**（スライダーで任意位置から出発）、歩行／ランニング／自転車／車の4プリセット、リアルタイム速度調整と **ペース（min/km）表示**、自然なペース変動とカーブ減速、任意の **信号待ち／小休止シミュレーション**、単発／往復／ループおよび **目標距離・目標周回数での自動停止** を搭載 |
 | **仮想ジョイスティック** | 独立した **360° フローティング仮想ジョイスティック** による自由移動モード。リアルタイムの方向操作、4段階クイック速度と自由変速、**方位ロック自動クルーズ**（バックグラウンドでも固定方位へ定速移動）に対応 |
 | **マルチマップ・座標補正** | デフォルトはネイティブ **Apple マップ（MapKit）** で、中国本土ポリゴンによる高精度 GCJ-02 ↔ WGS-84 双方向補正を内蔵（香港・マカオ・台湾および海外はオフセットゼロ）。さらに API キー不要の純粋 WGS-84 タイル地図（**Esri 世界地図 / OpenStreetMap / 衛星写真**）を内蔵。±0.3 m の滑らかな微小ゆらぎ、Dynamic Island／ステータスバー表示のオン／オフ切替に対応 |
-| **ローカル直結・戻し防止** | ローカル仮想アクセサリ切断時の自動指数バックオフ再接続、**位置情報サービスをワンタップ更新（PiP カウントダウン：自動 7秒/18秒 または 7/15/30秒）**、Surge / Shadowrocket / Loon / Clash / Quantumult X 向けの安全な戻し防止プロキシルール（Apple `gs-loc` と AutoNavi `bluedot` 検証のみ遮断し地図と検索を維持）を内蔵 |
+| **ローカル直結・戻し防止** | **航空級スクリーニング回避モード（`CLActivityType.airborne`・標準オン）** と **デュアル SIM モバイル切替シールド** を内蔵；ローカル仮想アクセサリ切断時の自動指数バックオフ再接続、**位置情報サービスをワンタップ更新（PiP カウントダウン：自動 7秒/18秒 または 7/15/30秒）**、Surge / Shadowrocket / Loon / Clash / Quantumult X 向けの安全な戻し防止プロキシルール（Apple `gs-loc`、`cl2.apple.com` 基地局タイル、AutoNavi `bluedot` 検証のみ遮断し地図と検索を維持）を内蔵 |
 | **長時間バックグラウンド維持** | 純粋なネイティブ位置情報バックグラウンドモード（無音音声再生の競合・余分な電力消費なし）、イベント駆動の低ウェイクアップループ、単調クロックによる時刻補正耐性、一時切断や意図しない購読解除からの自動復旧 |
 | **ショートカット・自動化** | 4つのネイティブ **Apple ショートカット（App Intents）**：**仮想位置情報を開始**、**保存済みルートを開始**、**座標を指定して位置を開始**（WGS-84 / GCJ-02 対応）、**仮想位置情報を停止**（いずれも PiP ガイド表示のオン／オフ対応）。`reloc://start`、`reloc://route`、`reloc://favorite`、`reloc://stop` URL スキームにも対応 |
 | **データ管理・診断** | お気に入りの **グループタグ・キーワード検索・完全編集（座標／標高／メモ）**、お気に入り＋ルート一括の **JSON バックアップ／移行および重複排除マージインポート**、6言語切替（日・英・簡体中・繁体中・韓・アラビア語 RTL 完全対応）、リアルタイム `CoreLocation` 診断パネルとプロトコルログを内蔵 |
@@ -91,29 +91,49 @@
 
 ## 遠距離戻し防止プロキシルール
 
-現在地から **15 km 以上** 離れた座標（都市間・国境越え）をシミュレートすると、iOS の `locationd` や一部地図 SDK が Apple の `gs-loc` および AutoNavi（高徳）の `bluedot` ネットワーク測位検証ドメインへ周辺の Wi-Fi・基地局情報を照会し、`CLNmeaScreener` による NMEA 拒否・推測航法の停止・実位置への引き戻しが発生する場合があります。
+現在地から **15 km 以上** 離れた座標（都市間・国境越え）をシミュレートする場合やモバイルデータ通信中は、iOS の `locationd` や一部地図 SDK が Apple の `gs-loc`、`cl2.apple.com`（基地局測位タイル）および AutoNavi（高徳）の `bluedot` ネットワーク測位検証ドメインへ周辺の Wi-Fi・基地局情報を照会し、`CLNmeaScreener` による NMEA 拒否・推測航法の停止・実位置への引き戻しが発生する場合があります。
 
-プロキシアプリで以下 3 つの厳密なルールのみを `REJECT` することで、**機内モードにせず通常どおりインターネット接続を保ったまま** 遠距離・長時間セッションの安定性を大幅に向上できます。アプリ内の **「設定 → 遠距離戻し防止プロキシルール」**（またはホーム画面の >15 km 警告バー右側のボタン）からワンタップでコピー・モジュール書き出しが可能です。手動で追加する場合は以下のルールを使用してください：
+アプリ内蔵の **「モバイル耐干渉モード（`.airborne` スクリーニング回避・標準オン）」** に加え、プロキシアプリで以下 4 つの厳密なルールを `REJECT-DROP`（Quantumult X は `reject`）し IPv6 / DNS ハイジャックを有効にすることで、**機内モードにせず通常どおりインターネット接続を保ったまま** モバイル通信・遠距離セッションの安定性を大幅に向上できます。アプリ内の **「設定 → 遠距離戻し防止プロキシルール」** からワンタップでコピー・モジュール書き出しが可能です（Surge では任意の `include-all-networks` 強化スイッチも選択可能）。手動で追加する場合は以下のルールを使用してください：
 
-**Surge（`.sgmodule`）/ Shadowrocket（`.module`）/ Loon（`.plugin`）**
+**Surge（`.sgmodule`）**
 
 ```ini
 #!name=Reloc Anti-Snapback
-#!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
+#!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+[General]
+ipv6 = true
+ipv6-vif = always
+hijack-dns = %APPEND% *:53
 
 [Rule]
-AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
+```
+
+**Shadowrocket（`.module`）/ Loon（`.plugin`）**
+
+```ini
+#!name=Reloc Anti-Snapback
+#!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+[Rule]
+AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
 ```
 
 **Clash (Mihomo) / Stash**
 
 ```yaml
 rules:
-  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+  - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+  - DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+  - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
 ```
 
 **Quantumult X**
@@ -121,11 +141,12 @@ rules:
 ```ini
 [filter_local]
 host-wildcard, *gs-loc*apple*, reject
+host-suffix, cl2.apple.com, reject
 host-suffix, bluedot.is.autonavi.com, reject
 host-suffix, bluedot.is.autonavi.com.gds.alibabadns.com, reject
 ```
 
-> **重要**：上記 3 ルールは `apple` + `gs-loc` の複合一致と AutoNavi `bluedot` サフィックスのみを厳密に遮断します。`ls.apple.com` や `autonavi.com` 全体の遮断、または `apple` を伴わない単独 `gs-loc` の遮断は地図表示・検索・経路案内に影響するため避けてください。ルール有効化後、一度「位置情報サービスをワンタップ更新」を実行して古いキャッシュを消去すると最も効果的です。
+> **重要**：上記 4 ルールは `apple` + `gs-loc` の複合一致、`cl2.apple.com` 基地局タイルおよび AutoNavi `bluedot` サフィックスのみを厳密に遮断します。`ls.apple.com` や `autonavi.com` 全体の遮断、または `apple` を伴わない単独 `gs-loc` の遮断は地図表示・検索・経路案内に影響するため避けてください。ルール有効化後、一度「位置情報サービスをワンタップ更新」を実行して古いキャッシュを消去すると最も効果的です。
 
 ---
 
