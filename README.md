@@ -10,7 +10,7 @@
   </p>
   <p>
     <a href="#停更说明"><img src="https://img.shields.io/badge/Status-Discontinued-6E7781?style=flat-square" height="20" /></a>
-    <a href="#系统兼容性"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%2B-0A84FF?style=flat-square" height="20" /></a>
+    <a href="#系统兼容性"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%E2%80%9327.3.1-0A84FF?style=flat-square" height="20" /></a>
     <a href="#从源码构建"><img src="https://img.shields.io/badge/Stack-Swift%20%7C%20ObjC-F05138?style=flat-square" height="20" /></a>
     <a href="#免责声明与许可证"><img src="https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square" height="20" /></a>
   </p>
@@ -24,6 +24,9 @@
 > **本项目现已停止更新与维护。**
 >
 > Reloc 始终免费开源且**仅限用于开发调试**，但因近期出现倒卖、灰黑产滥用及部分不可控原因，决定停止更新与维护，后续不再提供新版本发布、系统兼容适配及技术支持。也请大家注意甄别，切勿花钱购买，更请勿将本项目用于任何灰黑产或违法违规用途。
+
+- **iOS 27.4 beta 起正式失效**：经苹果官方固件 `accessoryd` 二进制比对确认，**iOS 27.4 beta（`24D5036h` / `24D5036l`）** 已对 `com.apple.accessories.transport-server` 强制校验私有权限 `com.apple.private.accessories.transport-client`，未授权 App 的 XPC 连接会被直接拒绝，**未越狱设备无法通过修改 App 代码绕过**。详见下方 [系统兼容性](#系统兼容性)。
+- **安装渠道**：Reloc 安装包现已上架至 **AltStore Classic 官方内置推荐源**，可直接在 AltStore Classic 中获取并安装（仍完全免费开源，切勿花钱购买）。
 
 ---
 
@@ -67,16 +70,40 @@
 
 ## 系统兼容性
 
+> [!WARNING]
+> **iOS 27.4 beta（`24D5036h` / `24D5036l`）起本机虚拟外设方案已正式失效。**
+> 苹果在 `accessoryd` 中启用了私有权限 `com.apple.private.accessories.transport-client` 的硬性校验，普通签名、自签与开发者证书均无法获得该权限。如需继续使用，仅限停留在 **iOS 27.3.1 及更早版本**。
+
 | 设备 / 系统 | 支持状态 | 说明 |
 | :--- | :---: | :--- |
-| **iPhone · iOS 16.0+** | 支持 | 已在 iOS 16.0 及以上未越狱真机实测通过 |
-| **iPad · iPadOS 16.0+** | 支持 | 已在 iPadOS 16.0 及以上真机实测通过，支持 Wi-Fi 与蜂窝版 iPad |
+| **iPhone · iOS 16.0 – 27.3.1** | 支持 | 已在 iOS 16.0+ 未越狱真机实测通过；`27.2.1` / `27.3.x` 已加入审计告警日志但仍放行可用 |
+| **iPad · iPadOS 16.0 – 27.3.1** | 支持 | 已在 iPadOS 16.0+ 真机实测通过，支持 Wi-Fi 与蜂窝版 iPad（未单独校验 iPadOS 固件，但预计遵循同一 `accessoryd` 策略） |
+| **iPhone / iPad · 27.4 beta+** | **已失效** | 已在 iOS 27.4 beta（`24D5036h` / `24D5036l`）官方固件 `accessoryd` 中确认硬性拒绝未授权 XPC 连接 |
 
 > 本机虚拟外设通道仍需有效的 **MFi-v3** 凭据才能通过系统的外设鉴权。
 
+### iOS 27.4 beta 失效原因分析
+
+在 iOS 27.4 beta 上启动定位时，`CoreAccessories.framework` 仍可正常加载且 `ACCTransportClient` 的 6 个 ObjC 方法签名校验均能通过，但调用 `createConnectionWithType:0 andIdentifier:` 会直接返回 `nil`，触发 `error.virtual.create_conn`（`系统未允许创建虚拟外设连接，请查看协议日志。`）。
+
+对 `iPhone12,1` 官方固件中 `/System/Library/PrivateFrameworks/CoreAccessories.framework/Support/accessoryd` 的对比结果如下：
+
+| 系统版本 | Build | 发布日期 | `ACCTransportServer` 校验行为 |
+| :--- | :--- | :--- | :--- |
+| **iOS 27.0.1** | `24A446` | 2026-09-28 | 无校验（不存在 `isConnectionEntitled:` / `shouldAcceptConnection:` / `com.apple.private.accessories.transport-client`） |
+| **iOS 27.3 beta 1** | `24C5037i` | 2026-11-03 | **仅审计告警，仍放行**：检查布尔型权限 `com.apple.private.accessories.transport-client`，缺失时打印 `Unentitled XPC connection...`，但 `shouldAcceptConnection:` 仍无条件返回 `YES`（`mov w0, #0x1`） |
+| **iOS 27.2.1** | `24B156` | 2026-11-09 | **已引入审计告警**：同样包含 `com.apple.private.accessories.transport-client` 与 `Unentitled XPC connection...` 告警日志 |
+| **iOS 27.3 beta 3 / 27.3.1** | `24C5058a` / `24C101` | 2026-11-30 / 2026-12-21 | **仅审计告警，仍放行**：`27.3.1` 仍打印 `Unentitled XPC connection...` 并返回 `YES` |
+| **iOS 27.4 beta** | `24D5036h` / `24D5036l` | 2026-12-15 / 2026-12-22 | **正式硬拦截**：改为打印 `Rejecting XPC connection from pid %d! (Missing entitlement: '%@')! (API: ACCTransportClient / acc_transport_client)` 并返回 `NO`；`ACCXPCServerBase listener:shouldAcceptNewConnection:` 随后直接拒收 `com.apple.accessories.transport-server` 的 `NSXPCConnection` |
+
+`hasBooleanEntitlement:` 仅读取 `valueForEntitlement:` 的布尔值，不存在白名单、备用权限或开发者模式绕过路径。由于 `com.apple.private.accessories.transport-client` 为 Apple 私有权限，**未越狱的 iOS 27.4+ 无法通过修改 App 代码修复**。
+
 ---
 
-## 使用方式
+## 获取与使用方式
+
+- **AltStore Classic 官方内置推荐源（推荐）**：Reloc 安装包现已上架至 **AltStore Classic 官方内置推荐源**，可直接在 AltStore Classic 中查找安装（可避免 iOS Safari 直接下载 `.ipa` 造成的截断/损坏问题）。
+- **其他自签方式**：仍可通过 GitHub Releases 下载未签名 IPA 自行签名安装，或按下方步骤从源码构建。
 
 1. 打开 Reloc，在 **「定位」** 页通过地图选点、地址搜索或手动输入 WGS-84 坐标（自动匹配地形海拔，也支持手动修改），点击 **开始定位**。
 2. 若开始定位后系统位置尚未切换，点击首页的 **「一键刷新定位服务」**，按画中画浮窗提示关闭系统「定位服务」，等待 7 秒后重新开启。
@@ -288,7 +315,7 @@ Reloc 的本机虚拟外设通道直接运行在 App 进程内，受非越狱 iO
 
 在 iOS 上直接通过 **Safari** 下载 GitHub Release 中的 `.ipa` 文件时，部分系统版本存在概率性的下载截断/损坏问题，导致导入 AltStore、SideStore、LiveContainer 或其他自签工具时提示安装包损坏或 Bundle ID 不匹配。
 
-- **解决方法**：避免使用 iOS Safari 直接下载 IPA，改用 **Chrome、电脑端浏览器或第三方下载工具** 重新下载，确认文件完整后再导入签名工具安装。
+- **解决方法**：推荐直接通过 **AltStore Classic 官方内置推荐源** 安装；若手动下载 IPA，请避免使用 iOS Safari 直接下载，改用 **Chrome、电脑端浏览器或第三方下载工具** 重新下载，确认文件完整后再导入签名工具安装。
 </details>
 
 <details>
@@ -304,7 +331,7 @@ Reloc 的本机虚拟外设通道直接运行在 App 进程内，受非越狱 iO
 <details>
 <summary><strong>10. 找不到 MFi-v3 凭据怎么办？新版为什么没有「设备连接 / 配对」页了？蜂窝网络能用吗？</strong></summary>
 
-- **普通用户无需自行准备凭据**：GitHub Releases 中已提供可直接签名安装的预编译未签名 IPA；仅从源码自行编译时才需开发者自行向 Apple 申请并放入本地 `certificate.p7b` / `identity.pk8`。
+- **普通用户无需自行准备凭据**：可直接通过 **AltStore Classic 官方内置推荐源** 安装，或使用 GitHub Releases 中提供的预编译未签名 IPA 自行签名；仅从源码自行编译时才需开发者自行向 Apple 申请并放入本地 `certificate.p7b` / `identity.pk8`。
 - **新版已彻底去除配对与回环**：自 v1.0.3 起 Reloc 改用本机虚拟外设方案，底部 Tab 固定为「定位 / 设置 / 实测与日志」，**不再需要配对文件（`.plist` / `.rppairing`）、电脑、LocalDevVPN 或任何代理回环**。
 - **支持蜂窝网络**：单机在 4G/5G 蜂窝数据下即可直接运行，无需连接 Wi-Fi。
 </details>

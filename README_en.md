@@ -10,7 +10,7 @@
   </p>
   <p>
     <a href="#project-status"><img src="https://img.shields.io/badge/Status-Discontinued-6E7781?style=flat-square" height="20" /></a>
-    <a href="#system-compatibility"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%2B-0A84FF?style=flat-square" height="20" /></a>
+    <a href="#system-compatibility"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%E2%80%9327.3.1-0A84FF?style=flat-square" height="20" /></a>
     <a href="#building-from-source"><img src="https://img.shields.io/badge/Stack-Swift%20%7C%20ObjC-F05138?style=flat-square" height="20" /></a>
     <a href="#disclaimer--license"><img src="https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square" height="20" /></a>
   </p>
@@ -24,6 +24,9 @@
 > **This project is no longer updated or maintained.**
 >
 > Reloc has always been free, open source, and **strictly for development and debugging purposes only**. Due to unauthorized reselling, illicit / gray-market abuse, and certain uncontrollable factors, we have decided to discontinue updates and maintenance, and no future releases, OS compatibility adaptations, or technical support will be provided. Please stay cautious, do not pay anyone for this software, and do not use this project for any illicit, gray-market, or unlawful purposes.
+
+- **Broken starting in iOS 27.4 beta**: Binary analysis of Apple's official `accessoryd` confirms that **iOS 27.4 beta (`24D5036h` / `24D5036l`)** now strictly enforces the private entitlement `com.apple.private.accessories.transport-client` on `com.apple.accessories.transport-server`, rejecting unentitled XPC connections outright. **This cannot be bypassed in app code on non-jailbroken devices.** See [System Compatibility](#system-compatibility) below for details.
+- **Availability**: Reloc is now listed in **AltStore Classic's official built-in recommended sources** for direct installation (still completely free and open source — do not pay anyone for it).
 
 ---
 
@@ -67,16 +70,40 @@ Common standalone, non-jailbreak iOS location tools fall into three main technic
 
 ## System Compatibility
 
+> [!WARNING]
+> **Starting with iOS 27.4 beta (`24D5036h` / `24D5036l`), the on-device virtual accessory approach no longer works.**
+> Apple now enforces the private `com.apple.private.accessories.transport-client` entitlement inside `accessoryd`, which standard, sideloaded, and developer signing certificates cannot hold. Continued use requires staying on **iOS 27.3.1 or earlier**.
+
 | Device / OS | Status | Notes |
 | :--- | :---: | :--- |
-| **iPhone · iOS 16.0+** | Supported | Verified on non-jailbroken physical devices running iOS 16.0 and later |
-| **iPad · iPadOS 16.0+** | Supported | Verified on physical Wi-Fi and Cellular iPads running iPadOS 16.0 and later |
+| **iPhone · iOS 16.0 – 27.3.1** | Supported | Verified on non-jailbroken physical devices running iOS 16.0+; `27.2.1` / `27.3.x` log an audit warning but still allow connections |
+| **iPad · iPadOS 16.0 – 27.3.1** | Supported | Verified on physical Wi-Fi and Cellular iPads running iPadOS 16.0+ (iPadOS firmware was not separately inspected, but is expected to follow the same `accessoryd` policy) |
+| **iPhone / iPad · 27.4 beta+** | **Broken** | Confirmed in official iOS 27.4 beta (`24D5036h` / `24D5036l`) `accessoryd` firmware: unentitled XPC connections are rejected outright |
 
 > The local virtual accessory channel requires valid **MFi-v3** credentials to pass system accessory authentication.
 
+### Why iOS 27.4 beta Breaks Reloc
+
+On iOS 27.4 beta, `CoreAccessories.framework` still loads and all 6 Objective-C selector signatures on `ACCTransportClient` still pass ABI validation, but calling `createConnectionWithType:0 andIdentifier:` returns `nil`, triggering `error.virtual.create_conn` (`System denied creating virtual accessory connection. Check protocol logs.`).
+
+Binary comparison of `/System/Library/PrivateFrameworks/CoreAccessories.framework/Support/accessoryd` across official `iPhone12,1` firmware builds shows:
+
+| OS Version | Build | Release Date | `ACCTransportServer` Enforcement |
+| :--- | :--- | :--- | :--- |
+| **iOS 27.0.1** | `24A446` | 2026-09-28 | No check (`isConnectionEntitled:`, `shouldAcceptConnection:`, and `com.apple.private.accessories.transport-client` do not exist) |
+| **iOS 27.3 beta 1** | `24C5037i` | 2026-11-03 | **Audit-only (allowed)**: checks boolean entitlement `com.apple.private.accessories.transport-client`, logs `Unentitled XPC connection...` when missing, but `shouldAcceptConnection:` unconditionally returns `YES` (`mov w0, #0x1`) |
+| **iOS 27.2.1** | `24B156` | 2026-11-09 | **Audit-only strings present**: likewise contains `com.apple.private.accessories.transport-client` and the `Unentitled XPC connection...` fault string |
+| **iOS 27.3 beta 3 / 27.3.1** | `24C5058a` / `24C101` | 2026-11-30 / 2026-12-21 | **Audit-only (allowed)**: `27.3.1` still logs `Unentitled XPC connection...` and returns `YES` |
+| **iOS 27.4 beta** | `24D5036h` / `24D5036l` | 2026-12-15 / 2026-12-22 | **Hard enforcement**: logs `Rejecting XPC connection from pid %d! (Missing entitlement: '%@')! (API: ACCTransportClient / acc_transport_client)` and returns `NO`; `ACCXPCServerBase listener:shouldAcceptNewConnection:` immediately rejects the `NSXPCConnection` to `com.apple.accessories.transport-server` |
+
+`hasBooleanEntitlement:` checks only the boolean value returned by `valueForEntitlement:` — there is no allowlist, fallback entitlement, or Developer Mode bypass. Because `com.apple.private.accessories.transport-client` is a private Apple entitlement, **this cannot be fixed in app code on non-jailbroken iOS 27.4+**.
+
 ---
 
-## Usage
+## Installation & Usage
+
+- **AltStore Classic Official Built-In Recommended Sources (Recommended)**: Reloc is now listed in **AltStore Classic's official built-in recommended sources**, where you can browse and install it directly without risking Safari `.ipa` download corruption.
+- **Other Sideloading Methods**: You can still download the unsigned IPA from GitHub Releases and sign it yourself, or build from source using the instructions below.
 
 1. Open Reloc. In the **Location** tab, pick a spot on the map, search by address, or enter WGS-84 coordinates manually (terrain elevation is fetched automatically and can also be overridden), then tap **Start Location**.
 2. If the system location does not switch immediately, tap **1-Tap Refresh Location Services (PiP Guide)** on the home card and follow the floating PiP prompt: toggle system **Location Services** OFF, wait 7 seconds, and turn it back ON.
@@ -288,7 +315,7 @@ Blocking `gs-loc` stops `locationd` from fetching new network tiles, but three o
 
 Downloading `.ipa` files from GitHub Releases directly through **iOS Safari** intermittently produces truncated or corrupted archives on certain iOS versions, causing AltStore, SideStore, LiveContainer, or other signers to report a corrupted package or Bundle ID mismatch.
 
-- **Solution**: Avoid downloading the IPA directly with iOS Safari — download it using **Chrome, a desktop browser, or a dedicated download manager**, verify the file is intact, and then import/sign again.
+- **Solution**: Install directly from **AltStore Classic's official built-in recommended sources**. If downloading manually, avoid iOS Safari — download the IPA using **Chrome, a desktop browser, or a dedicated download manager**, verify the file is intact, and then import/sign again.
 </details>
 
 <details>
@@ -304,7 +331,7 @@ Downloading `.ipa` files from GitHub Releases directly through **iOS Safari** in
 <details>
 <summary><strong>10. Where do I get MFi-v3 credentials? Why is there no Pairing / Device tab anymore? Does cellular data work?</strong></summary>
 
-- **Pre-built IPA for end users**: Ready-to-sign unsigned IPAs are published on GitHub Releases — you do not need to source MFi credentials yourself unless compiling from source (developers may apply for MFi-v3 credentials via Apple).
+- **Pre-built IPA for end users**: Install directly via **AltStore Classic's official built-in recommended sources**, or sign the ready-to-sign unsigned IPA published on GitHub Releases — you do not need to source MFi credentials yourself unless compiling from source (developers may apply for MFi-v3 credentials via Apple).
 - **No pairing or VPN since v1.0.3**: Reloc switched to the on-device virtual accessory architecture with three tabs (**Location / Settings / Diagnostics**). **No pairing files (`.plist` / `.rppairing`), PC/Mac, LocalDevVPN, or loopback tunnel is needed.**
 - **Full cellular support**: Works standalone over 4G/5G cellular data with no Wi-Fi required.
 </details>

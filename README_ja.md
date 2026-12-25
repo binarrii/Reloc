@@ -10,7 +10,7 @@
   </p>
   <p>
     <a href="#更新終了のお知らせ"><img src="https://img.shields.io/badge/Status-Discontinued-6E7781?style=flat-square" height="20" /></a>
-    <a href="#対応環境"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%2B-0A84FF?style=flat-square" height="20" /></a>
+    <a href="#対応環境"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%E2%80%9327.3.1-0A84FF?style=flat-square" height="20" /></a>
     <a href="#ソースからビルド"><img src="https://img.shields.io/badge/Stack-Swift%20%7C%20ObjC-F05138?style=flat-square" height="20" /></a>
     <a href="#免責事項とライセンス"><img src="https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square" height="20" /></a>
   </p>
@@ -24,6 +24,9 @@
 > **本プロジェクトは更新およびメンテナンスを終了しました。**
 >
 > Reloc は一貫して無料のオープンソースかつ**開発・デバッグ用途限定**として公開してきましたが、無断転売・グレー／ブラックマーケットでの悪用、およびやむを得ない不可抗力の事情により、更新とメンテナンスを終了することにしました。今後は新バージョンの公開、OS 互換性対応、技術サポートを行いません。有料での転売品には十分ご注意いただくとともに、違法・不正な用途での使用は固くお断りします。
+
+- **iOS 27.4 beta 以降で動作不可**：Apple 公式ファームウェアの `accessoryd` 比較解析により、**iOS 27.4 beta（`24D5036h` / `24D5036l`）** では `com.apple.accessories.transport-server` に対してプライベート entitlement `com.apple.private.accessories.transport-client` の強制検証が有効化され、未認可アプリの XPC 接続が直接拒否されることが確認されました。**非脱獄の iOS 27.4+ ではアプリコード側での回避は不可能です。** 詳細は [対応環境](#対応環境) を参照してください。
+- **配布チャネル**：Reloc のパッケージは **AltStore Classic 公式内蔵のおすすめソース** に掲載されました。AltStore Classic から直接取得・インストールできます（引き続き完全無料・オープンソースですので、有料での購入にご注意ください）。
 
 ---
 
@@ -67,16 +70,40 @@
 
 ## 対応環境
 
+> [!WARNING]
+> **iOS 27.4 beta（`24D5036h` / `24D5036l`）以降、オンデバイス仮想アクセサリ方式は動作しません。**
+> `accessoryd` でプライベート entitlement `com.apple.private.accessories.transport-client` が強制チェックされるようになり、通常署名・サイドロード・開発者証明書では取得できません。継続利用は **iOS 27.3.1 以前** に限られます。
+
 | デバイス / OS | 対応状況 | 備考 |
 | :--- | :---: | :--- |
-| **iPhone · iOS 16.0+** | 対応 | iOS 16.0 以降の非脱獄実機にて動作確認済み |
-| **iPad · iPadOS 16.0+** | 対応 | iPadOS 16.0 以降の Wi-Fi / Cellular モデル実機にて動作確認済み |
+| **iPhone · iOS 16.0 – 27.3.1** | 対応 | iOS 16.0 以降の非脱獄実機にて動作確認済み。`27.2.1` / `27.3.x` では監査警告ログが出力されますが接続は許可されます |
+| **iPad · iPadOS 16.0 – 27.3.1** | 対応 | iPadOS 16.0 以降の Wi-Fi / Cellular モデル実機にて動作確認済み（iPadOS ファームウェアは個別未検証ですが、同じ `accessoryd` ポリシーが適用される見込みです） |
+| **iPhone / iPad · 27.4 beta+** | **動作不可** | 公式 iOS 27.4 beta（`24D5036h` / `24D5036l`）の `accessoryd` にて未認可 XPC 接続の強制拒否を確認済み |
 
 > オンデバイス仮想アクセサリ通信路のシステム認証を通過するには、有効な **MFi-v3** 認証情報が必要です。
 
+### iOS 27.4 beta で動作しなくなった原因
+
+iOS 27.4 beta では `CoreAccessories.framework` の読み込みや `ACCTransportClient` の 6 つの ObjC メソッド署名検証は通過するものの、`createConnectionWithType:0 andIdentifier:` が `nil` を返し、`error.virtual.create_conn`（`仮想アクセサリ接続の作成がシステムにより拒否されました。プロトコルログを確認してください。`）が発生します。
+
+`iPhone12,1` 公式ファームウェアの `/System/Library/PrivateFrameworks/CoreAccessories.framework/Support/accessoryd` を比較した結果は以下のとおりです：
+
+| OS バージョン | Build | リリース日 | `ACCTransportServer` の挙動 |
+| :--- | :--- | :--- | :--- |
+| **iOS 27.0.1** | `24A446` | 2026-09-28 | チェックなし（`isConnectionEntitled:` / `shouldAcceptConnection:` / `com.apple.private.accessories.transport-client` 自体が存在しない） |
+| **iOS 27.3 beta 1** | `24C5037i` | 2026-11-03 | **監査ログのみ（許可）**：ブール値 entitlement `com.apple.private.accessories.transport-client` を確認し、欠落時に `Unentitled XPC connection...` を出力するが、`shouldAcceptConnection:` は常に `YES`（`mov w0, #0x1`）を返却 |
+| **iOS 27.2.1** | `24B156` | 2026-11-09 | **監査ログ文字列を確認**：同様に `com.apple.private.accessories.transport-client` と `Unentitled XPC connection...` を保持 |
+| **iOS 27.3 beta 3 / 27.3.1** | `24C5058a` / `24C101` | 2026-11-30 / 2026-12-21 | **監査ログのみ（許可）**：`27.3.1` でも `Unentitled XPC connection...` を出力して `YES` を返却 |
+| **iOS 27.4 beta** | `24D5036h` / `24D5036l` | 2026-12-15 / 2026-12-22 | **強制拒否**：`Rejecting XPC connection from pid %d! (Missing entitlement: '%@')! (API: ACCTransportClient / acc_transport_client)` を出力して `NO` を返却し、`ACCXPCServerBase listener:shouldAcceptNewConnection:` が `com.apple.accessories.transport-server` への `NSXPCConnection` を即座に拒否 |
+
+`hasBooleanEntitlement:` は `valueForEntitlement:` のブール値のみを参照し、ホワイトリスト・代替 entitlement・デベロッパモードでの回避経路はありません。`com.apple.private.accessories.transport-client` は Apple のプライベート entitlement のため、**非脱獄の iOS 27.4+ ではアプリコードの修正による復旧はできません**。
+
 ---
 
-## 使い方
+## 入手方法・使い方
+
+- **AltStore Classic 公式内蔵おすすめソース（推奨）**：Reloc のパッケージは **AltStore Classic 公式内蔵のおすすめソース** に掲載されており、AltStore Classic から直接インストールできます（iOS 版 Safari での `.ipa` 破損リスクを回避可能）。
+- **その他の署名・導入方法**：従来どおり GitHub Releases の未署名 IPA を署名して導入するか、下記手順でソースからビルドできます。
 
 1. Reloc を開き、**「位置情報」** タブで地図タップ・住所検索・WGS-84 座標の手動入力（地形標高は自動取得・手動変更可）で地点を選び、**「位置情報を開始」** をタップします。
 2. 開始後すぐにシステムの位置が切り替わらない場合は、ホームカードの **「位置情報サービスをワンタップ更新（PiPガイド）」** をタップし、フローティング PiP の案内に従って iOS の「位置情報サービス」をオフにし、7秒待ってから再度オンにします。
@@ -288,7 +315,7 @@ Reloc の仮想アクセサリ通信路はアプリプロセス内で動作す�
 
 一部の iOS バージョンでは、**iOS 版 Safari** から GitHub Releases の `.ipa` を直接ダウンロードすると確率的にファイルが破損・途中切れすることがあり、AltStore / SideStore / LiveContainer 等の署名ツールでエラーになります。
 
-- **対処法**：iOS Safari での直接ダウンロードを避け、**Chrome・PC ブラウザ・専用ダウンローダー** などで再取得し、ファイルサイズが正常であることを確認してから署名・インストールしてください。
+- **対処法**：**AltStore Classic 公式内蔵のおすすめソース** からの直接インストールを推奨します。手動で取得する場合は iOS Safari を避け、**Chrome・PC ブラウザ・専用ダウンローダー** などで再取得し、ファイルサイズが正常であることを確認してから署名・インストールしてください。
 </details>
 
 <details>
@@ -304,7 +331,7 @@ Reloc の仮想アクセサリ通信路はアプリプロセス内で動作す�
 <details>
 <summary><strong>10. MFi-v3 認証情報はどこで入手できますか？最新版にペアリング画面がないのはなぜ？モバイルデータでも使えますか？</strong></summary>
 
-- **一般ユーザーは準備不要**：GitHub Releases に署名してすぐ使えるコンパイル済み未署名 IPA を公開しています。MFi-v3 認証情報（`certificate.p7b` / `identity.pk8`）が別途必要なのはソースから自前ビルドする場合のみです（開発者は Apple へ申請可能）。
+- **一般ユーザーは準備不要**：**AltStore Classic 公式内蔵のおすすめソース** から直接インストールできるほか、GitHub Releases に署名してすぐ使えるコンパイル済み未署名 IPA を公開しています。MFi-v3 認証情報（`certificate.p7b` / `identity.pk8`）が別途必要なのはソースから自前ビルドする場合のみです（開発者は Apple へ申請可能）。
 - **v1.0.3 以降ペアリング・VPN 不要**：オンデバイス仮想アクセサリ方式へ刷新されたため、下部タブは「位置情報 / 設定 / 診断」の3つのみとなり、**ペアリングファイル（`.plist` / `.rppairing`）・PC・LocalDevVPN・ループバック設定は一切不要**です。
 - **4G/5G 単体対応**：Wi-Fi なしのモバイルデータ通信環境でもそのまま動作します。
 </details>
