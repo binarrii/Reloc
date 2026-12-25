@@ -46,6 +46,10 @@
 "settings.duration.hours" = "%d 小時";
 "settings.gcj02" = "中國大陸地圖 GCJ-02 糾偏";
 "settings.micro_jitter" = "自然微漂移（±0.3m GPS 抖動）";
+"settings.airborne.title" = "機載抗篩選增強（Airborne）";
+"settings.airborne.on_hint" = "啟用 .airborne 活動類型，降低行動基地台與 Wi-Fi 對外設 NMEA 的篩選攔截";
+"settings.airborne.off_hint" = "已關閉（使用一般導航模式，行動網路下回彈機率可能升高）";
+"settings.airborne.reduced_accuracy_hint" = "暫未生效：需在系統設定中開啟「準確位置」後才會啟用抗篩選";
 "settings.dynamic_island.title" = "動態島背景提示";
 "settings.dynamic_island.on_hint" = "背景執行時在動態島 / 狀態列顯示藍色定位提示";
 "settings.dynamic_island.off_ready" = "已隱藏動態島提示（靜默背景定位執行中）";
@@ -122,6 +126,8 @@
 "map.live.waiting_sub.detail" = "MFi 驗證已通過，但系統尚未訂閱外設 GPS。點擊下方一鍵重新整理（含懸浮倒數計時）即可喚醒訂閱。";
 "map.live.pending_lock.detail" = "NMEA 已連通，但系統仍在沿用本機快取定位。點擊下方一鍵重新整理（含懸浮倒數計時）即可強制切換。";
 "map.live.pending_lock.distant_detail" = "目標距真實位置 >15 km，已被系統 Wi-Fi / 基地台篩選（CLNmeaScreener）攔截。點擊下方一鍵重新整理；開啟飛航模式時請同時於系統「設定 → Wi-Fi」徹底關閉 Wi-Fi（控制中心僅中斷仍會掃描），或搭配防回彈規則使用。";
+"map.live.cellular.coexisting_tip" = "偵測到 Wi-Fi 與行動數據同時開啟：基地台定位驗證仍在背景並行觸發，建議啟用含 cl2.apple.com 的防回彈規則，或持續回彈時短暫關閉行動數據。";
+"map.live.cellular.cellular_only_tip" = "目前使用行動數據：系統基地台核驗活躍（已自動延長為 18 秒倒數），建議搭配封鎖 gs-loc 與 cl2.apple.com 的防回彈代理規則以獲得最佳穩定度。";
 "map.live.refresh_button" = "一鍵重新整理定位服務（浮窗指引）";
 "map.live.connecting" = "正在建立本機外設通道並完成 MFi 驗證…";
 "map.live.waking_sub" = "驗證成功，正在自動喚醒系統外設 GPS 訂閱…";
@@ -403,19 +409,21 @@
 "settings.refresh_countdown.seconds" = "%d 秒";
 "route.action.reverse" = "反轉路線";
 "settings.proxy_rules.title" = "遠距離防回彈代理規則";
-"settings.proxy_rules.subtitle" = "封鎖 Apple gs-loc 與高德 bluedot 驗證（不影響地圖）";
+"settings.proxy_rules.subtitle" = "封鎖 Apple gs-loc、cl2.apple.com 與高德 bluedot（不影響地圖）";
 "settings.shortcuts.route_summary" = "選擇已收藏路線並直接啟動軌跡模擬";
 "settings.shortcuts.coord_summary" = "支援直接傳入任意經緯度（WGS-84 或 GCJ-02）連動自動化";
 
 "proxy_rules.title" = "防回彈代理規則";
 "proxy_rules.intro.title" = "穩定鎖定遠距離座標（>15 km）";
-"proxy_rules.intro.body" = "精準攔截 Apple gs-loc 與高德 bluedot 網路定位驗證介面，可在不開啟飛航模式的情況下大幅降低遠距離回彈機率。";
+"proxy_rules.intro.body" = "精準攔截 Apple gs-loc、cl2.apple.com 行動基地台定位圖磚與高德 bluedot 驗證介面，可在 Wi-Fi 與行動數據下大幅降低回彈機率，無需開啟飛航模式。";
 "proxy_rules.format.header" = "規則格式";
 "proxy_rules.format.label" = "代理軟體";
+"proxy_rules.surge_include_all_networks.title" = "Surge 開啟 include-all-networks（行動網路加固）";
+"proxy_rules.surge_include_all_networks.subtitle" = "將系統常駐程式的行動網路連線（gs-loc / cl2.apple.com）納入 Surge 虛擬介面接管；可選項（可能影響 VoWiFi / 個人熱點）。";
 "proxy_rules.copy" = "一鍵複製規則";
 "proxy_rules.copied" = "已複製到剪貼簿";
 "proxy_rules.export_file" = "匯出模組 / 外掛檔案";
-"proxy_rules.warning.footer" = "僅透過 apple + gs-loc 組合條件與高德 bluedot 定位驗證後綴精準攔截網路複核請求。請勿整段封鎖 ls.apple.com、autonavi.com 或單獨攔截 gs-loc 關鍵字，否則可能影響地圖圖磚、地點搜尋與道路規劃。";
+"proxy_rules.warning.footer" = "僅透過 apple + gs-loc 組合條件、cl2.apple.com 基地台圖磚網域與高德 bluedot 定位驗證後綴精準攔截網路複核請求。請勿整段封鎖 ls.apple.com、autonavi.com 或單獨攔截 gs-loc 關鍵字，否則可能影響地圖圖磚、地點搜尋與道路規劃。";
 
 /* 收藏搜尋、分組與完整編輯 */
 "places.search.placeholder" = "搜尋收藏、分組或路線";

@@ -57,6 +57,29 @@ struct ConfigurationView: View {
                         }
                     }
 
+                    Toggle(isOn: $viewModel.airborneAntiScreeningEnabled) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.tr("settings.airborne.title"))
+                                Text(
+                                    viewModel.airborneAntiScreeningEnabled
+                                        ? (viewModel.isLocationReducedAccuracy
+                                            ? L10n.tr("settings.airborne.reduced_accuracy_hint")
+                                            : L10n.tr("settings.airborne.on_hint"))
+                                        : L10n.tr("settings.airborne.off_hint")
+                                )
+                                .font(.caption)
+                                .foregroundStyle(
+                                    viewModel.airborneAntiScreeningEnabled && viewModel.isLocationReducedAccuracy
+                                        ? RelocTheme.amber
+                                        : .secondary
+                                )
+                            }
+                        } icon: {
+                            SettingsIconBadge(systemName: "airplane.circle.fill", color: .blue)
+                        }
+                    }
+
                     Toggle(isOn: $viewModel.backgroundLocationIndicatorEnabled) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {

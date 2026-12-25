@@ -2625,6 +2625,21 @@ struct MapPickerView: View {
                         .font(.caption2)
                         .foregroundStyle(.primary)
                 }
+                if viewModel.cellularSnapshot.isCellularBearerActive {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .font(.caption2)
+                            .foregroundStyle(RelocTheme.amber)
+                            .padding(.top, 1)
+                        Text(
+                            viewModel.cellularSnapshot.isWiFiAndCellularCoexisting
+                                ? L10n.tr("map.live.cellular.coexisting_tip")
+                                : L10n.tr("map.live.cellular.cellular_only_tip")
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
+                }
                 HStack(spacing: 8) {
                     Button {
                         RelocTheme.hapticMedium()

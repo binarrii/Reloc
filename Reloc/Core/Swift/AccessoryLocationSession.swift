@@ -92,6 +92,7 @@ public final class AccessoryLocationSession {
     private var activeVirtualTransport: RLVirtualAccessoryTransport?
     private var coreLocationConfirmed = false
     private var microJitterEnabled = false
+    private var cellularShieldActive = false
     private var fastBurstUntil: TimeInterval = 0
     private var forceCadenceBurstUntil: TimeInterval = 0
     private var pendingKalmanReset = false
@@ -119,6 +120,7 @@ public final class AccessoryLocationSession {
         id: UUID = UUID(),
         initialLocation: TargetLocation,
         microJitterEnabled: Bool = false,
+        cellularShieldActive: Bool = false,
         trajectoryDriver: TrajectoryDriver? = nil,
         joystickDriver: JoystickDriver? = nil,
         onEvent: @escaping EventCallback,
@@ -134,6 +136,7 @@ public final class AccessoryLocationSession {
         self.id = id
         self.locationBox = LiveLocationBox(initialLocation)
         self.microJitterEnabled = microJitterEnabled
+        self.cellularShieldActive = cellularShieldActive
         self.trajectoryDriver = trajectoryDriver
         self.joystickDriver = joystickDriver
         self.onEvent = onEvent
@@ -177,8 +180,16 @@ public final class AccessoryLocationSession {
     /// Updates whether iOS CoreLocation has confirmed `isProducedByAccessory == true` for the target.
     public func markCoreLocationConfirmed(_ confirmed: Bool) {
         stateLock.lock()
+        let wasConfirmed = coreLocationConfirmed
         coreLocationConfirmed = confirmed
         if confirmed {
+            if !wasConfirmed {
+                let now = Self.monotonicNow
+                if cellularShieldActive || now < fastBurstUntil {
+                    forceCadenceBurstUntil = max(forceCadenceBurstUntil, now + 8.0)
+                }
+            }
+        } else {
             forceCadenceBurstUntil = 0
         }
         let sock = activeSocket
@@ -193,6 +204,9 @@ public final class AccessoryLocationSession {
             sock?.nudge()
         } else {
             holdDriversForRelock()
+            if wasConfirmed {
+                sock?.nudge()
+            }
         }
     }
 
@@ -255,6 +269,29 @@ public final class AccessoryLocationSession {
     public func setMicroJitterEnabled(_ enabled: Bool) {
         stateLock.lock()
         microJitterEnabled = enabled
+        let sock = activeSocket
+        stateLock.unlock()
+        sock?.nudge()
+    }
+
+    /// Toggles cellular-bearer hardening (<=1.0s cadence floor, 1.2 km distant threshold,
+    /// continuous high-authority telemetry, and automatic smooth micro-jitter when stationary).
+    public func setCellularShieldActive(_ active: Bool) {
+        stateLock.lock()
+        let changed = (cellularShieldActive != active)
+        cellularShieldActive = active
+        let sock = changed ? activeSocket : nil
+        stateLock.unlock()
+        sock?.nudge()
+    }
+
+    /// Requests a bounded 5 Hz forced-cadence shield (even while already confirmed) alongside
+    /// the high-authority window to survive network handovers or incipient dead-reckoning freezes.
+    public func triggerForcedCadenceShield(seconds: TimeInterval = 15.0) {
+        stateLock.lock()
+        let deadline = Self.monotonicNow + max(1.0, seconds)
+        fastBurstUntil = max(fastBurstUntil, deadline)
+        forceCadenceBurstUntil = max(forceCadenceBurstUntil, deadline)
         let sock = activeSocket
         stateLock.unlock()
         sock?.nudge()
@@ -350,19 +387,34 @@ public final class AccessoryLocationSession {
     private func isDistantTarget(_ target: TargetLocation) -> Bool {
         stateLock.lock()
         let reference = distantReferenceLocation ?? fallbackRealLocation
+        let cellular = cellularShieldActive
         stateLock.unlock()
-        guard let reference else { return false }
+        guard let reference else { return true }
+        let thresholdMeters: Double = cellular ? 1_200.0 : 15_000.0
         return RouteGeometry.distanceMeters(
             lat1: reference.latitude,
             lon1: reference.longitude,
             lat2: target.latitude,
             lon2: target.longitude
-        ) > 15_000.0
+        ) > thresholdMeters
     }
 
-    private func isConfirmedAndJitter() -> (confirmed: Bool, jitter: Bool) {
+    private func effectiveSendInterval(configured: TimeInterval) -> TimeInterval {
+        if let joy = joystickDriver {
+            return joy.isActivelyMoving() ? min(configured, 0.5) : min(configured, 1.0)
+        } else if trajectoryDriver != nil {
+            return min(configured, 1.0)
+        } else {
+            stateLock.lock()
+            let cellular = cellularShieldActive
+            stateLock.unlock()
+            return cellular ? min(configured, 1.0) : configured
+        }
+    }
+
+    private func isConfirmedJitterAndCellular() -> (confirmed: Bool, jitter: Bool, cellular: Bool) {
         stateLock.lock()
-        let result = (coreLocationConfirmed, microJitterEnabled)
+        let result = (coreLocationConfirmed, microJitterEnabled, cellularShieldActive)
         stateLock.unlock()
         return result
     }
@@ -725,14 +777,7 @@ public final class AccessoryLocationSession {
                     if hasImmediateSend {
                         pollSlice = 0.01
                     } else {
-                        let effectiveInterval: TimeInterval
-                        if let joy = joystickDriver {
-                            effectiveInterval = joy.isActivelyMoving() ? min(configuration.intervalSeconds, 0.5) : min(configuration.intervalSeconds, 1.0)
-                        } else if trajectoryDriver != nil {
-                            effectiveInterval = min(configuration.intervalSeconds, 1.0)
-                        } else {
-                            effectiveInterval = configuration.intervalSeconds
-                        }
+                        let effectiveInterval = effectiveSendInterval(configured: configuration.intervalSeconds)
                         let nextDue = activeSentences.map { id -> TimeInterval in
                             let last = lastSent[id] ?? -.infinity
                             let minReq = minIntervals[id] ?? 0.25
@@ -876,14 +921,7 @@ public final class AccessoryLocationSession {
                     let tickNow = Self.monotonicNow
                     let burst = burstStatus(now: tickNow)
                     var inBurstWindow = burst.inBurstWindow
-                    let effectiveInterval: TimeInterval
-                    if let joy = joystickDriver {
-                        effectiveInterval = joy.isActivelyMoving() ? min(configuration.intervalSeconds, 0.5) : min(configuration.intervalSeconds, 1.0)
-                    } else if trajectoryDriver != nil {
-                        effectiveInterval = min(configuration.intervalSeconds, 1.0)
-                    } else {
-                        effectiveInterval = configuration.intervalSeconds
-                    }
+                    let effectiveInterval = effectiveSendInterval(configured: configuration.intervalSeconds)
                     var due = activeSentences.sorted().filter { id in
                         let last = lastSent[id] ?? -.infinity
                         let minReq = minIntervals[id] ?? 0.25
@@ -892,7 +930,8 @@ public final class AccessoryLocationSession {
                     }
                     if !due.isEmpty {
                         var sentTickNow = tickNow
-                        let (confirmed, jitter) = isConfirmedAndJitter()
+                        let (confirmed, jitter, cellular) = isConfirmedJitterAndCellular()
+                        let effectiveJitter = jitter || cellular
                         var target: TargetLocation
                         if let driver = trajectoryDriver {
                             let step = driver.advance(toMonotonicTime: tickNow, stationaryJitter: false)
@@ -934,9 +973,9 @@ public final class AccessoryLocationSession {
                         var frame = telemetrySynthesizer.synthesize(
                             for: target,
                             confirmed: confirmed,
-                            microJitterEnabled: jitter,
-                            highAuthority: !confirmed || inBurstWindow || distantTarget,
-                            applySmoothStationaryJitter: trajectoryDriver == nil && joystickDriver == nil && confirmed && jitter
+                            microJitterEnabled: effectiveJitter,
+                            highAuthority: !confirmed || inBurstWindow || cellular || distantTarget,
+                            applySmoothStationaryJitter: trajectoryDriver == nil && joystickDriver == nil && confirmed && effectiveJitter
                         )
 
                         stateLock.lock()

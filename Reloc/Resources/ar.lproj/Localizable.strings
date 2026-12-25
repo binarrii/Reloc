@@ -46,6 +46,10 @@
 "settings.duration.hours" = "%d ساعة";
 "settings.gcj02" = "إزاحة GCJ-02 للصين البرية";
 "settings.micro_jitter" = "الاهتزاز الدقيق (±0.3 متر انجراف GPS)";
+"settings.airborne.title" = "مقاومة الفلترة الجوية (Airborne)";
+"settings.airborne.on_hint" = "تسجيل نوع النشاط .airborne للحد من فلترة NMEA عبر الأبراج الخلوية وWi-Fi";
+"settings.airborne.off_hint" = "متوقف (يستخدم وضع الملاحة القياسي؛ قد يزداد الارتداد على البيانات الخلوية)";
+"settings.airborne.reduced_accuracy_hint" = "متوقف مؤقتًا: فعّل «الموقع الدقيق» في إعدادات iOS لتفعيل مقاومة الفلترة";
 "settings.dynamic_island.title" = "مؤشر الجزيرة الديناميكية";
 "settings.dynamic_island.on_hint" = "يعرض شريط الموقع الأزرق في الجزيرة الديناميكية / شريط الحالة";
 "settings.dynamic_island.off_ready" = "مخفي (موقع الخلفية الصامت نشط)";
@@ -122,6 +126,8 @@
 "map.live.waiting_sub.detail" = "نجحت مصادقة MFi، لكن iOS لم يشترك في GPS الإكسسوار بعد. انقر أدناه للتحديث بنقرة واحدة (مع مؤقت PiP 7 ثوانٍ).";
 "map.live.pending_lock.detail" = "متصل بـ NMEA، لكن iOS لا يزال يحتفظ بموقعه المؤقت. انقر أدناه للتحديث بنقرة واحدة (مع مؤقت PiP 7 ثوانٍ).";
 "map.live.pending_lock.distant_detail" = "الهدف يبعد أكثر من 15 كم عن موقعك الحقيقي ومحجوب بواسطة فلترة Wi-Fi/شبكة iOS (CLNmeaScreener). انقر على التحديث أدناه؛ عند استخدام وضع الطيران، أوقف Wi-Fi تمامًا من الإعدادات ← Wi-Fi (مركز التحكم لا يزال يمسح)، أو استخدم قواعد منع الارتداد.";
+"map.live.cellular.coexisting_tip" = "شبكة Wi-Fi والبيانات الخلوية نشطتان معًا: يستمر تحقق أبراج الاتصال في الخلفية. استخدم قواعد منع الارتداد (متضمنة cl2.apple.com) أو أوقف البيانات الخلوية مؤقتًا إذا استمر الارتداد.";
+"map.live.cellular.cellular_only_tip" = "البيانات الخلوية نشطة: تحقق أبراج الاتصال فعّال (تم تمديد العد التنازلي التلقائي إلى 18 ثانية). يُنصح باستخدام قواعد الوكيل لحجب gs-loc وcl2.apple.com لأفضل ثبات.";
 "map.live.refresh_button" = "تحديث خدمات الموقع بنقرة واحدة (دليل PiP)";
 "map.live.connecting" = "جارٍ إنشاء قناة الإكسسوار المحلية ومصادقة MFi…";
 "map.live.waking_sub" = "تمت المصادقة. جارٍ إيقاظ اشتراك GPS الإكسسوار…";
@@ -403,19 +409,21 @@
 "settings.refresh_countdown.seconds" = "%d ثانية";
 "route.action.reverse" = "عكس المسار";
 "settings.proxy_rules.title" = "قواعد وكيل منع الارتداد";
-"settings.proxy_rules.subtitle" = "قواعد آمنة لحجب Apple gs-loc وAutoNavi bluedot";
+"settings.proxy_rules.subtitle" = "قواعد آمنة لحجب Apple gs-loc وcl2.apple.com وAutoNavi bluedot";
 "settings.shortcuts.route_summary" = "اختر مسارًا محفوظًا وابدأ محاكاة المسار مباشرة";
 "settings.shortcuts.coord_summary" = "مرّر خط عرض/طول مخصص (WGS-84 أو GCJ-02) من الأتمتة";
 
 "proxy_rules.title" = "قواعد منع الارتداد";
 "proxy_rules.intro.title" = "استقرار الأقفال بعيدة المدى (>15 كم)";
-"proxy_rules.intro.body" = "حجب نقاط التحقق الشبكي الخاصة بـ Apple gs-loc وAutoNavi bluedot يمنع ارتداد الإحداثيات البعيدة دون الحاجة إلى وضع الطيران.";
+"proxy_rules.intro.body" = "حجب نقاط التحقق Apple gs-loc وبيانات أبراج الاتصال cl2.apple.com وAutoNavi bluedot يثبّت نظام GPS الافتراضي عبر Wi-Fi والبيانات الخلوية دون الحاجة إلى وضع الطيران.";
 "proxy_rules.format.header" = "تنسيق القاعدة";
 "proxy_rules.format.label" = "تطبيق الوكيل";
+"proxy_rules.surge_include_all_networks.title" = "تفعيل include-all-networks في Surge (تعزيز خلوي)";
+"proxy_rules.surge_include_all_networks.subtitle" = "توجيه حركة خدمات النظام الخلوية (gs-loc / cl2.apple.com) عبر Surge VIF؛ اختياري (قد يؤثر على VoWiFi أو نقطة الاتصال).";
 "proxy_rules.copy" = "نسخ القواعد";
 "proxy_rules.copied" = "تم النسخ إلى الحافظة";
 "proxy_rules.export_file" = "تصدير ملف الوحدة / الإضافة";
-"proxy_rules.warning.footer" = "تستهدف هذه القواعد الثلاث بدقة نطاقات Apple gs-loc (بشرط مركّب يجمع apple وgs-loc) ولواحق AutoNavi bluedot فقط. لا تحجب ls.apple.com أو autonavi.com بالكامل حتى لا تتأثر بلاطات الخرائط والبحث وتوجيه الطرق.";
+"proxy_rules.warning.footer" = "تستهدف هذه القواعد بدقة نطاقات Apple gs-loc (بشرط مركّب يجمع apple وgs-loc) ونطاق أبراج الاتصال cl2.apple.com ولواحق AutoNavi bluedot فقط. لا تحجب ls.apple.com أو autonavi.com بالكامل حتى لا تتأثر بلاطات الخرائط والبحث وتوجيه الطرق.";
 
 /* Places Search, Grouping & Full Editor */
 "places.search.placeholder" = "ابحث في الأماكن والمجموعات والمسارات المحفوظة";

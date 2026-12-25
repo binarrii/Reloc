@@ -46,6 +46,10 @@
 "settings.duration.hours" = "%d hr";
 "settings.gcj02" = "Mainland China GCJ-02 Offset";
 "settings.micro_jitter" = "Micro-Jitter (±0.3m GPS Drift)";
+"settings.airborne.title" = "Airborne Anti-Screening";
+"settings.airborne.on_hint" = "Registers .airborne activity type to suppress cellular/Wi-Fi NMEA screening";
+"settings.airborne.off_hint" = "Off (uses standard navigation mode; cellular snapback may increase)";
+"settings.airborne.reduced_accuracy_hint" = "Paused: enable \"Precise Location\" in iOS Settings for anti-screening to take effect";
 "settings.dynamic_island.title" = "Dynamic Island Indicator";
 "settings.dynamic_island.on_hint" = "Shows blue location pill in Dynamic Island / status bar";
 "settings.dynamic_island.off_ready" = "Hidden (silent background location active)";
@@ -122,6 +126,8 @@
 "map.live.waiting_sub.detail" = "MFi auth succeeded, but iOS hasn't subscribed to accessory GPS yet. Tap below for a 1-tap refresh (with 7s PiP timer).";
 "map.live.pending_lock.detail" = "NMEA connected, but iOS is still holding its cached location. Tap below for a 1-tap refresh (with 7s PiP timer).";
 "map.live.pending_lock.distant_detail" = "Target is >15 km from your real location and blocked by iOS Wi-Fi/Cell screening (CLNmeaScreener). Tap refresh below; when using Airplane Mode, also turn Wi-Fi fully OFF in Settings → Wi-Fi (Control Center still scans), or use anti-snapback rules.";
+"map.live.cellular.coexisting_tip" = "Wi-Fi + Cellular both active: carrier cell-tower checks run in parallel. Use anti-snapback rules (with cl2.apple.com) or pause Cellular Data briefly if snapback persists.";
+"map.live.cellular.cellular_only_tip" = "Cellular Data active: base-station verification is active (18s auto countdown armed). Pair with anti-snapback proxy rules blocking gs-loc & cl2.apple.com for best stability.";
 "map.live.refresh_button" = "1-Tap Refresh Location Services (PiP Guide)";
 "map.live.connecting" = "Creating local accessory channel & MFi auth…";
 "map.live.waking_sub" = "Authenticated. Waking system accessory GPS subscription…";
@@ -403,19 +409,21 @@
 "settings.refresh_countdown.seconds" = "%d sec";
 "route.action.reverse" = "Reverse Route";
 "settings.proxy_rules.title" = "Anti-Snapback Proxy Rules";
-"settings.proxy_rules.subtitle" = "Safe gs-loc & AutoNavi bluedot rules (preserves Maps)";
+"settings.proxy_rules.subtitle" = "Safe gs-loc, cl2.apple.com & AutoNavi bluedot rules (preserves Maps)";
 "settings.shortcuts.route_summary" = "Pick a saved route and start trajectory simulation directly";
 "settings.shortcuts.coord_summary" = "Pass custom latitude/longitude (WGS-84 or GCJ-02) from automations";
 
 "proxy_rules.title" = "Anti-Snapback Rules";
 "proxy_rules.intro.title" = "Stabilize Long-Distance Locks (>15 km)";
-"proxy_rules.intro.body" = "Blocking Apple gs-loc and AutoNavi bluedot Wi-Fi/Cell verification endpoints prevents distant coordinates from snapping back without toggling Airplane Mode.";
+"proxy_rules.intro.body" = "Blocking Apple gs-loc, cl2.apple.com cellular base-station location tiles, and AutoNavi bluedot verification endpoints stabilizes virtual GPS over Wi-Fi and Cellular without toggling Airplane Mode.";
 "proxy_rules.format.header" = "Rule Format";
 "proxy_rules.format.label" = "Proxy App";
+"proxy_rules.surge_include_all_networks.title" = "Surge include-all-networks (Cellular Hardening)";
+"proxy_rules.surge_include_all_networks.subtitle" = "Routes system daemon cellular traffic (gs-loc / cl2.apple.com) through Surge VIF; optional (may affect VoWiFi / Hotspot).";
 "proxy_rules.copy" = "Copy Rules";
 "proxy_rules.copied" = "Copied to Clipboard";
 "proxy_rules.export_file" = "Export Module / Plugin File";
-"proxy_rules.warning.footer" = "Precisely targets Apple gs-loc (via apple + gs-loc compound match) and AutoNavi bluedot verification suffixes. Do NOT blanket-block ls.apple.com, autonavi.com, or standalone gs-loc without apple, or map tiles, search, and road routing may break.";
+"proxy_rules.warning.footer" = "Precisely targets Apple gs-loc (apple + gs-loc compound match), cl2.apple.com cellular location tiles, and AutoNavi bluedot verification suffixes. Do NOT blanket-block ls.apple.com, autonavi.com, or standalone gs-loc without apple, or map tiles, search, and road routing may break.";
 
 /* Places Search, Grouping & Full Editor */
 "places.search.placeholder" = "Search saved places, groups, or routes";

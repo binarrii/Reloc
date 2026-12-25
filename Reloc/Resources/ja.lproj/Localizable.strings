@@ -46,6 +46,10 @@
 "settings.duration.hours" = "%d時間";
 "settings.gcj02" = "中国本土 GCJ-02 座標補正";
 "settings.micro_jitter" = "微小ゆらぎ（±0.3m GPSドリフト）";
+"settings.airborne.title" = "Airborne フィルタ回避";
+"settings.airborne.on_hint" = ".airborne アクティビティ種別を登録し、基地局・Wi-Fi による NMEA 選別を抑制";
+"settings.airborne.off_hint" = "オフ（標準ナビゲーション動作；モバイル通信時の巻き戻りが増える場合があります）";
+"settings.airborne.reduced_accuracy_hint" = "一時停止中：iOS 設定で「正確な位置情報」を有効にするとフィルタ回避が機能します";
 "settings.dynamic_island.title" = "Dynamic Island 位置表示";
 "settings.dynamic_island.on_hint" = "バックグラウンド時にDynamic Island／ステータスバーへ表示";
 "settings.dynamic_island.off_ready" = "非表示（サイレントバックグラウンド位置情報で動作）";
@@ -122,6 +126,8 @@
 "map.live.waiting_sub.detail" = "MFi認証は完了しましたが、iOSがまだアクセサリGPSを購読していません。下からワンタップ更新（7秒PiPタイマー付き）を実行してください。";
 "map.live.pending_lock.detail" = "NMEAは接続済みですが、iOSがキャッシュ済みの位置情報を保持しています。下からワンタップ更新（7秒PiPタイマー付き）を実行してください。";
 "map.live.pending_lock.distant_detail" = "指定地点が現在地から15km以上離れており、iOSのWi-Fi／基地局検証（CLNmeaScreener）によりブロックされています。下から更新してください。機内モード使用時は「設定 → Wi-Fi」でWi-Fiを完全にオフ（コントロールセンターではスキャン継続）にするか、防回弾ルールを併用してください。";
+"map.live.cellular.coexisting_tip" = "Wi-Fi とモバイル通信が同時有効です：基地局による位置検証が並行動作します。cl2.apple.com を含む戻し防止ルールを併用するか、巻き戻りが続く場合は一時的にモバイル通信をオフにしてください。";
+"map.live.cellular.cellular_only_tip" = "モバイル通信が有効です：基地局検証が動作中（自動カウントダウンを 18 秒へ延長済み）。gs-loc と cl2.apple.com を遮断する戻し防止プロキシルールの併用を推奨します。";
 "map.live.refresh_button" = "位置情報サービスをワンタップ更新（PiPガイド）";
 "map.live.connecting" = "ローカルアクセサリ通信路の作成とMFi認証を実行中…";
 "map.live.waking_sub" = "認証完了。システムのアクセサリGPS購読を起動中…";
@@ -403,19 +409,21 @@
 "settings.refresh_countdown.seconds" = "%d 秒";
 "route.action.reverse" = "ルートを反転";
 "settings.proxy_rules.title" = "遠距離戻し防止プロキシルール";
-"settings.proxy_rules.subtitle" = "Apple gs-loc・AutoNavi bluedot 安全遮断ルール";
+"settings.proxy_rules.subtitle" = "Apple gs-loc・cl2.apple.com・AutoNavi bluedot 安全遮断";
 "settings.shortcuts.route_summary" = "保存済みルートを選んでルートシミュレーションを開始";
 "settings.shortcuts.coord_summary" = "任意の緯度・経度（WGS-84 / GCJ-02）で仮想位置を開始";
 
 "proxy_rules.title" = "戻し防止ルール";
 "proxy_rules.intro.title" = "遠距離ロックを安定化（15 km 超）";
-"proxy_rules.intro.body" = "Apple の gs-loc および AutoNavi（高徳）bluedot ネットワーク測位検証エンドポイントのみを遮断し、機内モードにせず遠距離座標の巻き戻りを防ぎます。";
+"proxy_rules.intro.body" = "Apple の gs-loc、基地局測位タイルの cl2.apple.com、および AutoNavi（高徳）bluedot 検証エンドポイントのみを遮断し、機内モードにせず Wi-Fi／モバイル通信下の巻き戻りを防ぎます。";
 "proxy_rules.format.header" = "ルール形式";
 "proxy_rules.format.label" = "プロキシアプリ";
+"proxy_rules.surge_include_all_networks.title" = "Surge include-all-networks（モバイル通信強化）";
+"proxy_rules.surge_include_all_networks.subtitle" = "システムデーモンのモバイル通信（gs-loc / cl2.apple.com）も Surge VIF 経由にします（任意・VoWiFi やテザリングに影響する場合あり）。";
 "proxy_rules.copy" = "ルールをコピー";
 "proxy_rules.copied" = "コピーしました";
 "proxy_rules.export_file" = "モジュール / プラグイン書き出し";
-"proxy_rules.warning.footer" = "apple + gs-loc の複合一致と AutoNavi bluedot サフィックスのみを厳密に遮断します。ls.apple.com や autonavi.com 全体の遮断は地図表示・検索・経路案内に影響するため避けてください。";
+"proxy_rules.warning.footer" = "apple + gs-loc の複合一致、cl2.apple.com 基地局タイル、および AutoNavi bluedot サフィックスのみを厳密に遮断します。ls.apple.com や autonavi.com 全体の遮断は地図表示・検索・経路案内に影響するため避けてください。";
 
 /* お気に入り検索・グループ・編集 */
 "places.search.placeholder" = "お気に入り・グループ・ルートを検索";

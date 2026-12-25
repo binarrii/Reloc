@@ -20,6 +20,7 @@
 		3A44DCBC187D0C070D9A15BE /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 481BB485B1DD7DCCC2C284DF /* Localizable.strings */; };
 		3F80055C1AD3DEA1CB8E561D /* JoystickPadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A96B8728584B7F5E37D2ACB /* JoystickPadView.swift */; };
 		3FE69DB0353744D888DE8B0B /* AntiSnapbackRulesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A191E0A1CB99B89E0F45C92 /* AntiSnapbackRulesSheet.swift */; };
+		4DF7F576441D94ED202853E6 /* CellularStateMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF9807960F2C4AF722487B35 /* CellularStateMonitor.swift */; };
 		4FD27B5C8B313D8C370335CD /* MapPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C59C32FC1BDE74B37605057 /* MapPickerView.swift */; };
 		54521575868A0C22599BC477 /* RLIAP2Wire.m in Sources */ = {isa = PBXBuildFile; fileRef = 68D131CEAB76294CC481CD79 /* RLIAP2Wire.m */; };
 		5628567DADA4A6F2F9BF6684 /* GPXCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 587A6FC76756AF6490EEF335 /* GPXCodec.swift */; };
@@ -110,6 +111,7 @@
 		DBB0CE88B19E541688FB1904 /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ar; path = ar.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		E82FDA59822C121E0729B678 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
 		EBC58D78B09A24F60B5BDA90 /* NominatimSearchClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NominatimSearchClient.swift; sourceTree = "<group>"; };
+		EF9807960F2C4AF722487B35 /* CellularStateMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CellularStateMonitor.swift; sourceTree = "<group>"; };
 		F26F9DD2BDF2236070FF3B0A /* RLMFiSigner.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RLMFiSigner.h; sourceTree = "<group>"; };
 		F94F5AC44A491F85A40468C5 /* ConfigurationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -156,6 +158,7 @@
 			children = (
 				1C1ADF34515318AD11ECF92B /* AccessoryLocationSession.swift */,
 				50A0982D349BA617CD166AB5 /* BackgroundKeepAlive.swift */,
+				EF9807960F2C4AF722487B35 /* CellularStateMonitor.swift */,
 				C228CB38BBF6624A23FCE122 /* CredentialStore.swift */,
 				587A6FC76756AF6490EEF335 /* GPXCodec.swift */,
 				CB14CC02951EAC5F9F696222 /* IAP2Link.swift */,
@@ -377,6 +380,7 @@
 				586B82235D9C729070F2A1FF /* AccessoryLocationSession.swift in Sources */,
 				3FE69DB0353744D888DE8B0B /* AntiSnapbackRulesSheet.swift in Sources */,
 				77F2DAFBFEBC1BAE94D918C8 /* BackgroundKeepAlive.swift in Sources */,
+				4DF7F576441D94ED202853E6 /* CellularStateMonitor.swift in Sources */,
 				BBC24FD21B0D4ECB05A9EE9B /* ConfigurationView.swift in Sources */,
 				C7C20C2562D2ECA1CB57F2ED /* CredentialStore.swift in Sources */,
 				F88FD22958CCC6896FC0C976 /* DocumentPickerSheet.swift in Sources */,

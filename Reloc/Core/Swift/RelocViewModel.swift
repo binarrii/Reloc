@@ -2,7 +2,6 @@ import Combine
 import CoreLocation
 import Foundation
 import MapKit
-import Network
 import SwiftUI
 import UIKit
 
@@ -42,6 +41,12 @@ public final class RelocViewModel: ObservableObject {
         didSet {
             store.microJitterEnabled = microJitterEnabled
             session?.setMicroJitterEnabled(microJitterEnabled)
+        }
+    }
+    @Published public var airborneAntiScreeningEnabled: Bool {
+        didSet {
+            store.airborneAntiScreeningEnabled = airborneAntiScreeningEnabled
+            keepAlive.setAirborneAntiScreeningEnabled(airborneAntiScreeningEnabled)
         }
     }
     @Published public var backgroundLocationIndicatorEnabled: Bool {
@@ -269,6 +274,7 @@ public final class RelocViewModel: ObservableObject {
     @Published public var realLocationRestoredNotice = false
     @Published public private(set) var locationAuthorizationStatus: CLAuthorizationStatus = .notDetermined
     @Published public private(set) var isLocationReducedAccuracy = false
+    @Published public private(set) var cellularSnapshot = CellularLinkSnapshot()
     @Published public var events: [ProtocolEvent] = []
     @Published public var alertMessage: String?
     @Published public var showLocationShortcutSetupSheet = false
@@ -281,9 +287,8 @@ public final class RelocViewModel: ObservableObject {
     /// Real location cached within 30 days, used for >15 km distant detection (UI, PiP auto 18s, high-authority NMEA).
     private var lastKnownRealLocation: TargetLocation?
     private var lastPersistedRealLocation: TargetLocation?
-    private let networkPathMonitor = NWPathMonitor()
-    private let networkPathQueue = DispatchQueue(label: "com.reloc.netpath", qos: .utility)
-    private var lastNetworkSatisfied: Bool?
+    private let cellularMonitor = CellularStateMonitor()
+    private var lastCellularSnapshot: CellularLinkSnapshot?
     private var isAppInForeground = true
     private var pendingBackgroundSnapshot: SessionSnapshot?
     private var pendingBackgroundTrajectoryProgress: TrajectoryProgress?
@@ -312,6 +317,7 @@ public final class RelocViewModel: ObservableObject {
     private var lastAccessoryTelemetryUptime: TimeInterval = 0
     private var lastAccessoryVerticalAccuracy: Double?
     private var consecutiveVertAccIncreases = 0
+    private var lastPreFreezeShieldUptime: TimeInterval = 0
     private var lastAccessoryReportedCoordinate: CLLocationCoordinate2D?
     private var freezeAnchorCoordinate: CLLocationCoordinate2D?
     private var frozenHighVertAccStreak = 0
@@ -381,9 +387,12 @@ public final class RelocViewModel: ObservableObject {
         return dist > 15_000.0
     }
 
-    /// Effective PiP refresh countdown seconds (honoring Auto distant escalation or user override).
+    /// Effective PiP refresh countdown seconds (honoring Auto distant/cellular escalation or user override).
     public var effectiveRefreshCountdownSeconds: Int {
-        refreshCountdownPreset.effectiveSeconds(isDistant: isDistantFromRealLocation || isInspectedLocationDistant)
+        refreshCountdownPreset.effectiveSeconds(
+            isDistant: isDistantFromRealLocation || isInspectedLocationDistant || lastKnownRealLocation == nil,
+            isCellularActive: cellularSnapshot.isCellularBearerActive
+        )
     }
 
     public var effectiveRouteTargetDistanceMeters: Double? {
@@ -399,6 +408,7 @@ public final class RelocViewModel: ObservableObject {
         self.durationSeconds = store.durationSeconds
         self.gcj02CorrectionEnabled = store.gcj02CorrectionEnabled
         self.microJitterEnabled = store.microJitterEnabled
+        self.airborneAntiScreeningEnabled = store.airborneAntiScreeningEnabled
         self.backgroundLocationIndicatorEnabled = store.backgroundLocationIndicatorEnabled
         self.appearanceMode = store.appearanceMode
         self.appLanguage = store.appLanguage
@@ -430,37 +440,22 @@ public final class RelocViewModel: ObservableObject {
         self.lastKnownRealLocation = store.loadCachedRealLocation(maxAgeSeconds: 30 * 24 * 3600)
         self.lastPersistedRealLocation = self.freshRealLocationForDegrade
         self.keepAlive.setBackgroundIndicatorEnabled(self.backgroundLocationIndicatorEnabled)
+        self.keepAlive.setAirborneAntiScreeningEnabled(self.airborneAntiScreeningEnabled)
 
         LocationRefreshPresenter.shared.onGuideClosed = { [weak self] in
             self?.handleRefreshGuideClosed()
         }
 
-        // Detect offline / Airplane Mode transitions so unconfirmed distant sessions immediately
-        // boost NMEA acquisition and nudge CoreLocation without requiring manual retry.
-        networkPathMonitor.pathUpdateHandler = { [weak self] path in
-            let satisfied = (path.status == .satisfied)
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let wasSatisfied = self.lastNetworkSatisfied
-                self.lastNetworkSatisfied = satisfied
-                if wasSatisfied == true && !satisfied,
-                   self.snapshot.isRunning,
-                   !self.isAccessoryLocationConfirmed,
-                   !self.isLocationRefreshGuideActive {
-                    self.appendEvent(ProtocolEvent(
-                        name: "network_offline_lock_boost",
-                        detail: "{\"event\":\"network_offline_lock_boost\"}"
-                    ))
-                    self.session?.triggerFastBurst(seconds: 15.0)
-                    if self.snapshot.activeSentences.isEmpty {
-                        self.keepAlive.refreshAfterLocationToggle()
-                    } else {
-                        self.keepAlive.nudgeLocationSubscription()
-                    }
+        // Monitor Dual-SIM cellular bearer state, Wi-Fi/Cellular coexistence, and network handovers
+        // to push cellular shield parameters, boost offline lock acquisition, and pre-arm handover shields.
+        cellularMonitor.onUpdate = { [weak self] snap in
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.handleCellularSnapshotUpdate(snap)
                 }
             }
         }
-        networkPathMonitor.start(queue: networkPathQueue)
+        cellularMonitor.start()
 
         self.keepAlive.onDiagnostic = { [weak self] event, details in
             guard let self else { return }
@@ -535,7 +530,74 @@ public final class RelocViewModel: ObservableObject {
     }
 
     deinit {
-        networkPathMonitor.cancel()
+        cellularMonitor.stop()
+    }
+
+    private func handleCellularSnapshotUpdate(_ snap: CellularLinkSnapshot) {
+        let previous = lastCellularSnapshot
+        lastCellularSnapshot = snap
+        if cellularSnapshot != snap {
+            cellularSnapshot = snap
+        }
+        session?.setCellularShieldActive(snap.isCellularBearerActive)
+
+        guard let previous else { return }
+
+        // Detect offline / Airplane Mode transitions so unconfirmed sessions immediately
+        // boost NMEA acquisition and nudge CoreLocation without requiring manual retry.
+        if previous.isSatisfied && !snap.isSatisfied,
+           snapshot.isRunning,
+           !isAccessoryLocationConfirmed,
+           !isLocationRefreshGuideActive {
+            appendEvent(ProtocolEvent(
+                name: "network_offline_lock_boost",
+                detail: "{\"event\":\"network_offline_lock_boost\"}"
+            ))
+            session?.triggerFastBurst(seconds: 15.0)
+            if snapshot.activeSentences.isEmpty {
+                if snapshot.authenticated {
+                    keepAlive.refreshAfterLocationToggle()
+                }
+            } else {
+                keepAlive.nudgeLocationSubscription()
+            }
+            return
+        }
+
+        // Proactive Network Handover Shield: whenever the active interface topology changes
+        // (Wi-Fi <-> Cellular, Dual-SIM pdp_ip* handover, or offline drop while confirmed),
+        // arm a 15s 5 Hz forced-cadence shield and non-destructively nudge CoreLocation.
+        let topologyChanged = previous.isSatisfied != snap.isSatisfied
+            || previous.isPrimaryCellular != snap.isPrimaryCellular
+            || previous.isPrimaryWiFi != snap.isPrimaryWiFi
+            || previous.isCellularBearerActive != snap.isCellularBearerActive
+            || previous.activeCellularInterfaces != snap.activeCellularInterfaces
+
+        if topologyChanged,
+           snapshot.isRunning,
+           !isLocationRefreshGuideActive {
+            let payload: [String: Any] = [
+                "event": "network_handover_shield",
+                "satisfied": snap.isSatisfied,
+                "primary_wifi": snap.isPrimaryWiFi,
+                "primary_cellular": snap.isPrimaryCellular,
+                "cellular_bearer": snap.isCellularBearerActive,
+                "coexisting": snap.isWiFiAndCellularCoexisting,
+                "ifaces": snap.activeCellularInterfaces,
+            ]
+            let detailText: String
+            if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+               let str = String(data: data, encoding: .utf8) {
+                detailText = str
+            } else {
+                detailText = "{\"event\":\"network_handover_shield\"}"
+            }
+            appendEvent(ProtocolEvent(name: "network_handover_shield", detail: detailText))
+            session?.triggerForcedCadenceShield(seconds: 15.0)
+            if !snapshot.activeSentences.isEmpty {
+                keepAlive.nudgeLocationSubscription()
+            }
+        }
     }
 
     private func appendEvent(_ event: ProtocolEvent) {
@@ -559,6 +621,7 @@ public final class RelocViewModel: ObservableObject {
 
     private func handleAppEnteredForeground() {
         isAppInForeground = true
+        cellularMonitor.refreshNow()
         if let pending = pendingBackgroundSnapshot {
             pendingBackgroundSnapshot = nil
             snapshot = pending
@@ -1913,7 +1976,13 @@ public final class RelocViewModel: ObservableObject {
         lastAutoReconnectAt = 0
         pendingLocation = nil
         targetLocation = pending
-        let shouldEmitVoidReset = wasConfirmed && jumpMeters > 80.0 && !wasDistant && !isDistantFromRealLocation
+        let suppressVoidReset = airborneAntiScreeningEnabled
+            || cellularSnapshot.isCellularBearerActive
+            || lastKnownRealLocation == nil
+            || wasDistant
+            || isDistantFromRealLocation
+            || jumpMeters > 1_000.0
+        let shouldEmitVoidReset = wasConfirmed && jumpMeters > 80.0 && !suppressVoidReset
         session?.notifyLocationUpdated(resetKalman: shouldEmitVoidReset, burstSeconds: 15.0)
         persistActiveTargetNameIfApplicable()
         persistActiveTargetAddressIfApplicable()
@@ -2688,6 +2757,7 @@ public final class RelocViewModel: ObservableObject {
 
         isAccessoryLocationConfirmed = false
         lastAccessoryTelemetryUptime = 0
+        lastPreFreezeShieldUptime = 0
         resetLockConfirmationTracking(advanceEpoch: true)
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
@@ -2708,6 +2778,7 @@ public final class RelocViewModel: ObservableObject {
             id: sessionID,
             initialLocation: targetLocation,
             microJitterEnabled: microJitterEnabled,
+            cellularShieldActive: cellularSnapshot.isCellularBearerActive,
             trajectoryDriver: trajectoryDriver,
             joystickDriver: joystickDriver,
             onEvent: { [weak self] event in
@@ -3280,30 +3351,61 @@ public final class RelocViewModel: ObservableObject {
             // Never emit void NMEA (quality=0) or tear down an active 0xFFFA endpoint here, as doing so
             // drops external GPS authority and causes CLNMEAScreener to lock onto real Wi-Fi/Cell fixes.
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled, let self, self.snapshot.isRunning else { return }
-            if !self.isAccessoryLocationConfirmed {
-                self.appendEvent(ProtocolEvent(
+            do {
+                guard !Task.isCancelled, let vm = self, vm.snapshot.isRunning else { return }
+                if vm.isAccessoryLocationConfirmed { return }
+                vm.appendEvent(ProtocolEvent(
                     name: "auto_lock_nudge",
                     detail: "{\"event\":\"auto_lock_nudge\"}"
                 ))
-                self.session?.triggerFastBurst(seconds: 12.0)
-                self.keepAlive.nudgeLocationSubscription()
+                vm.session?.triggerFastBurst(seconds: 12.0)
+                if !vm.snapshot.activeSentences.isEmpty {
+                    vm.keepAlive.nudgeLocationSubscription()
+                }
             }
 
             // Stage 2 (5.0s): second non-destructive nudge while keeping the healthy 0xFFFA stream unbroken.
             try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled, self.snapshot.isRunning else { return }
-            if !self.isAccessoryLocationConfirmed {
-                self.session?.triggerFastBurst(seconds: 10.0)
-                self.keepAlive.nudgeLocationSubscription()
+            do {
+                guard !Task.isCancelled, let vm = self, vm.snapshot.isRunning else { return }
+                if vm.isAccessoryLocationConfirmed { return }
+                vm.session?.triggerFastBurst(seconds: 10.0)
+                if !vm.snapshot.activeSentences.isEmpty {
+                    vm.keepAlive.nudgeLocationSubscription()
+                }
             }
 
             // Stage 3 (8.0s): if valid NMEA has been ACKed for 8s without confirmation, CLNMEAScreener
             // is blocking the jump — surface the 1-tap Location Services refresh banner cleanly.
             try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled, self.snapshot.isRunning else { return }
-            if !self.isAccessoryLocationConfirmed {
-                self.needsLocationServiceRefresh = true
+            do {
+                guard !Task.isCancelled, let vm = self, vm.snapshot.isRunning else { return }
+                if vm.isAccessoryLocationConfirmed { return }
+                vm.needsLocationServiceRefresh = true
+            }
+
+            // Stage 4+: non-terminating exponential-backoff relock loop (15s -> 30s -> 60s capped)
+            // so unconfirmed sessions keep self-healing automatically if interference clears.
+            var backoffSeconds: UInt64 = 15
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: backoffSeconds * 1_000_000_000)
+                guard !Task.isCancelled, let vm = self, vm.snapshot.isRunning else { return }
+                if vm.isAccessoryLocationConfirmed { return }
+                if !vm.isLocationRefreshGuideActive {
+                    vm.appendEvent(ProtocolEvent(
+                        name: "auto_lock_watchdog_retry",
+                        detail: "{\"event\":\"auto_lock_watchdog_retry\",\"backoff_s\":\(backoffSeconds)}"
+                    ))
+                    vm.session?.triggerFastBurst(seconds: 10.0)
+                    if vm.snapshot.activeSentences.isEmpty {
+                        if vm.snapshot.authenticated {
+                            vm.keepAlive.refreshAfterLocationToggle()
+                        }
+                    } else {
+                        vm.keepAlive.nudgeLocationSubscription()
+                    }
+                }
+                backoffSeconds = min(60, backoffSeconds * 2)
             }
         }
     }
@@ -3638,6 +3740,25 @@ public final class RelocViewModel: ObservableObject {
             let motionPinnedFrozen = consecutivePinnedWhileMovingCount >= 5
             if vertInflationFrozen || vertPlateauFrozen || motionPinnedFrozen {
                 isDeadReckoningFrozen = true
+            } else if consecutiveVertAccIncreases >= 3,
+                      telemetry.verticalAccuracy >= 12.0,
+                      !snapshot.activeSentences.isEmpty,
+                      !isLocationRefreshGuideActive,
+                      (nowUptime - lastPreFreezeShieldUptime) >= 15.0 {
+                // Early @ClxADL pre-freeze shield: fire a bounded 10s 5 Hz forced-cadence shield
+                // and non-destructive CoreLocation nudge before verticalAccuracy climbs to the 20m freeze cliff.
+                lastPreFreezeShieldUptime = nowUptime
+                appendEvent(ProtocolEvent(
+                    name: "dead_reckoning_early_shield",
+                    detail: String(
+                        format: "{\"event\":\"dead_reckoning_early_shield\",\"vert_acc_m\":%.1f,\"streak\":%d,\"distance_m\":%.1f}",
+                        telemetry.verticalAccuracy,
+                        consecutiveVertAccIncreases,
+                        distance
+                    )
+                ))
+                session?.triggerForcedCadenceShield(seconds: 10.0)
+                keepAlive.nudgeLocationSubscription()
             }
         } else {
             resetDeadReckoningTracker()
@@ -3724,6 +3845,7 @@ public final class RelocViewModel: ObservableObject {
             if confirmed {
                 consecutiveLockConfirmCount = 0
                 consecutiveLockLossCount = 0
+                lastPreFreezeShieldUptime = 0
                 needsLocationServiceRefresh = false
                 lockWatchdogTask?.cancel()
                 lockWatchdogTask = nil

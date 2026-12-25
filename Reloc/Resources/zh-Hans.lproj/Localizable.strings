@@ -46,6 +46,10 @@
 "settings.duration.hours" = "%d 小时";
 "settings.gcj02" = "中国大陆地图 GCJ-02 纠偏";
 "settings.micro_jitter" = "自然微漂移（±0.3m GPS 抖动）";
+"settings.airborne.title" = "机载抗筛选增强（Airborne）";
+"settings.airborne.on_hint" = "启用 .airborne 活动类型，降低蜂窝基站与 Wi-Fi 对外设 NMEA 的筛选拦截";
+"settings.airborne.off_hint" = "已关闭（使用常规导航模式，蜂窝网络下回弹概率可能升高）";
+"settings.airborne.reduced_accuracy_hint" = "暂未生效：需在系统设置中开启「精确位置」后才会启用抗筛选";
 "settings.dynamic_island.title" = "灵动岛后台提示";
 "settings.dynamic_island.on_hint" = "后台运行时在灵动岛 / 状态栏显示蓝色定位提示";
 "settings.dynamic_island.off_ready" = "已关闭灵动岛提示（静默后台定位运行）";
@@ -122,6 +126,8 @@
 "map.live.waiting_sub.detail" = "MFi 鉴权已通过，但系统尚未订阅外设 GPS。点击下方一键刷新（含悬浮 7 秒倒计时）即可唤醒订阅。";
 "map.live.pending_lock.detail" = "NMEA 已连通，但系统仍在沿用本机缓存定位。点击下方一键刷新（含悬浮 7 秒倒计时）即可 100% 强制切换。";
 "map.live.pending_lock.distant_detail" = "目标距真实位置 >15 km，已被系统 Wi-Fi / 基站筛选（CLNmeaScreener）拦截。点击下方一键刷新；开启飞行模式时请同时在系统「设置 → 无线局域网」彻底关闭 Wi-Fi（控制中心仅断开仍会扫描），或配合防回弹规则使用。";
+"map.live.cellular.coexisting_tip" = "检测到 Wi-Fi 与蜂窝数据同时开启：基站定位校验仍在后台并行触发，建议启用含 cl2.apple.com 的防回弹规则，或遇持续回弹时短暂关闭蜂窝数据。";
+"map.live.cellular.cellular_only_tip" = "当前使用蜂窝数据：系统基站核验活跃（已自动延长为 18 秒刷新倒计时），建议配合拦截 gs-loc 与 cl2.apple.com 的防回弹代理规则以获得最佳稳定性。";
 "map.live.refresh_button" = "一键刷新定位服务（浮窗指引）";
 "map.live.connecting" = "正在建立本机外设通道并完成 MFi 鉴权…";
 "map.live.waking_sub" = "鉴权成功，正在自动唤醒系统外设 GPS 订阅…";
@@ -403,19 +409,21 @@
 "settings.refresh_countdown.seconds" = "%d 秒";
 "route.action.reverse" = "反向路线";
 "settings.proxy_rules.title" = "远距离防回弹代理规则";
-"settings.proxy_rules.subtitle" = "屏蔽 Apple gs-loc 与高德 bluedot 校验（不破坏地图）";
+"settings.proxy_rules.subtitle" = "屏蔽 Apple gs-loc、cl2.apple.com 与高德 bluedot（不破坏地图）";
 "settings.shortcuts.route_summary" = "选择已收藏路线并直接启动轨迹模拟";
 "settings.shortcuts.coord_summary" = "支持直接传入任意经纬度（WGS-84 或 GCJ-02）联动自动化";
 
 "proxy_rules.title" = "防回弹代理规则";
 "proxy_rules.intro.title" = "稳定锁定远距离坐标（>15 km）";
-"proxy_rules.intro.body" = "精准拦截 Apple gs-loc 与高德 bluedot 网络定位校验接口，可在不开启飞行模式的情况下大幅降低远距离回弹概率。";
+"proxy_rules.intro.body" = "精准拦截 Apple gs-loc、cl2.apple.com 蜂窝基站定位瓦片与高德 bluedot 校验接口，可在 Wi-Fi 与蜂窝数据下大幅降低回弹概率，无需开启飞行模式。";
 "proxy_rules.format.header" = "规则格式";
 "proxy_rules.format.label" = "代理软件";
+"proxy_rules.surge_include_all_networks.title" = "Surge 开启 include-all-networks（蜂窝加固）";
+"proxy_rules.surge_include_all_networks.subtitle" = "将系统守护进程的蜂窝请求（gs-loc / cl2.apple.com）纳入 Surge 虚拟网卡接管；可选项（可能影响 VoWiFi / 个人热点）。";
 "proxy_rules.copy" = "一键复制规则";
 "proxy_rules.copied" = "已复制到剪贴板";
 "proxy_rules.export_file" = "导出模块 / 插件文件";
-"proxy_rules.warning.footer" = "仅通过 apple + gs-loc 组合条件与高德 bluedot 定位校验后缀精准拦截网络复核请求。请勿整段屏蔽 ls.apple.com、autonavi.com 或单独拦截 gs-loc 关键词，否则可能影响地图底图、地点搜索与道路规划。";
+"proxy_rules.warning.footer" = "仅通过 apple + gs-loc 组合条件、cl2.apple.com 基站瓦片域名与高德 bluedot 定位校验后缀精准拦截网络复核请求。请勿整段屏蔽 ls.apple.com、autonavi.com 或单独拦截 gs-loc 关键词，否则可能影响地图底图、地点搜索与道路规划。";
 
 /* 收藏搜索、分组与完整编辑 */
 "places.search.placeholder" = "搜索收藏、分组或路线";

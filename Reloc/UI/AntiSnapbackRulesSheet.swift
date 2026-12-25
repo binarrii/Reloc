@@ -1,13 +1,18 @@
 import SwiftUI
 import UIKit
 
-/// Sheet presenting safe anti-snapback proxy rules (Apple gs-loc & AutoNavi bluedot, preserving map tiles and search) for Surge / Shadowrocket / Loon / Clash / Quantumult X.
+/// Sheet presenting safe anti-snapback proxy rules (Apple gs-loc, cl2.apple.com cellular tiles & AutoNavi bluedot, preserving map tiles and search) for Surge / Shadowrocket / Loon / Clash / Quantumult X.
 struct AntiSnapbackRulesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedFormat: ProxyRuleFormat = .surge
+    @State private var surgeIncludeAllNetworks = false
     @State private var copiedToast = false
     @State private var sharedFileItem: SharedFileItem?
     @State private var exportError: String?
+
+    private var activeRuleContent: String {
+        selectedFormat.content(includeAllNetworks: selectedFormat == .surge && surgeIncludeAllNetworks)
+    }
 
     var body: some View {
         NavigationStack {
@@ -33,7 +38,19 @@ struct AntiSnapbackRulesSheet: View {
                         }
                     }
 
-                    Text(selectedFormat.content)
+                    if selectedFormat == .surge {
+                        Toggle(isOn: $surgeIncludeAllNetworks) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.tr("proxy_rules.surge_include_all_networks.title"))
+                                    .font(.subheadline)
+                                Text(L10n.tr("proxy_rules.surge_include_all_networks.subtitle"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    Text(activeRuleContent)
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.primary)
                         .textSelection(.enabled)
@@ -44,7 +61,7 @@ struct AntiSnapbackRulesSheet: View {
 
                 Section {
                     Button {
-                        UIPasteboard.general.string = selectedFormat.content
+                        UIPasteboard.general.string = activeRuleContent
                         RelocTheme.hapticSuccess()
                         copiedToast = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
@@ -68,7 +85,9 @@ struct AntiSnapbackRulesSheet: View {
                     Button {
                         RelocTheme.hapticLight()
                         do {
-                            let url = try selectedFormat.writeTemporaryFile()
+                            let url = try selectedFormat.writeTemporaryFile(
+                                includeAllNetworks: selectedFormat == .surge && surgeIncludeAllNetworks
+                            )
                             sharedFileItem = SharedFileItem(url: url)
                         } catch {
                             exportError = error.localizedDescription

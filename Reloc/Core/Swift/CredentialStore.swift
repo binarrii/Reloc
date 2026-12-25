@@ -90,10 +90,10 @@ public enum RefreshCountdownPreset: Int, CaseIterable, Codable, Identifiable, Se
         }
     }
 
-    public func effectiveSeconds(isDistant: Bool) -> Int {
+    public func effectiveSeconds(isDistant: Bool, isCellularActive: Bool = false) -> Int {
         switch self {
         case .auto:
-            return isDistant ? 18 : 7
+            return (isDistant || isCellularActive) ? 18 : 7
         case .sec7, .sec15, .sec30:
             return rawValue
         }
@@ -126,52 +126,86 @@ public enum ProxyRuleFormat: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Generates safe anti-snapback rules blocking Apple's `gs-loc` (`apple` + `gs-loc` compound match)
-    /// and AutoNavi `bluedot` Wi-Fi/Cell location verification domains while preserving Apple Maps and
-    /// AutoNavi Maps tiles, search, and road routing.
+    /// Generates safe anti-snapback rules blocking Apple's `gs-loc` (`apple` + `gs-loc` compound match),
+    /// Apple cellular base-station location tiles (`cl2.apple.com`), and AutoNavi `bluedot` Wi-Fi/Cell
+    /// verification endpoints while preserving Apple Maps and AutoNavi Maps tiles, search, and routing.
     public var content: String {
+        content(includeAllNetworks: false)
+    }
+
+    public func content(includeAllNetworks: Bool = false) -> String {
         switch self {
-        case .surge, .shadowrocket:
+        case .surge:
+            var generalLines = [
+                "ipv6 = true",
+                "ipv6-vif = always",
+                "hijack-dns = %APPEND% *:53",
+            ]
+            if includeAllNetworks {
+                generalLines.append("include-all-networks = true")
+            }
             return """
             #!name=Reloc Anti-Snapback
-            #!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
+            #!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+            [General]
+            \(generalLines.joined(separator: "\n"))
 
             [Rule]
-            AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-            DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-            DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+            AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+            DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
+            """
+        case .shadowrocket:
+            return """
+            #!name=Reloc Anti-Snapback
+            #!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
+
+            [General]
+            ipv6 = true
+            hijack-dns = *:53
+
+            [Rule]
+            AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+            DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
             """
         case .loon:
             return """
             #!name=Reloc Anti-Snapback
-            #!desc=Block Apple gs-loc and AutoNavi bluedot network location verification endpoints to stabilize virtual GPS without breaking map tiles or search.
+            #!desc=Block Apple gs-loc, cl2 cellular location tiles, and AutoNavi bluedot verification endpoints to stabilize virtual GPS over Wi-Fi and Cellular without breaking map tiles or search.
 
             [Rule]
-            AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-            DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-            DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+            AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+            DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+            DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
             """
         case .clash:
             return """
             # Reloc Anti-Snapback (Preserves Apple Maps & AutoNavi Maps)
             # Clash (Mihomo) / Stash:
-            - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT
-            - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT
-            - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT
+            - AND,((DOMAIN-KEYWORD,apple),(DOMAIN-KEYWORD,gs-loc)),REJECT-DROP
+            - DOMAIN-SUFFIX,cl2.apple.com,REJECT-DROP
+            - DOMAIN-SUFFIX,bluedot.is.autonavi.com,REJECT-DROP
+            - DOMAIN-SUFFIX,bluedot.is.autonavi.com.gds.alibabadns.com,REJECT-DROP
 
             # Quantumult X:
             host-wildcard, *gs-loc*apple*, reject
+            host-suffix, cl2.apple.com, reject
             host-suffix, bluedot.is.autonavi.com, reject
             host-suffix, bluedot.is.autonavi.com.gds.alibabadns.com, reject
             """
         }
     }
 
-    public func writeTemporaryFile() throws -> URL {
+    public func writeTemporaryFile(includeAllNetworks: Bool = false) throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("RelocProxyRules", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("Reloc_AntiSnapback.\(fileExtension)")
-        try Data(content.utf8).write(to: url, options: .atomic)
+        try Data(content(includeAllNetworks: includeAllNetworks).utf8).write(to: url, options: .atomic)
         return url
     }
 }
@@ -332,6 +366,7 @@ public final class CredentialStore {
         static let duration = "reloc.duration"
         static let gcj02Correction = "reloc.gcj02Correction"
         static let microJitter = "reloc.microJitter"
+        static let airborneAntiScreening = "reloc.airborneAntiScreening"
         static let backgroundLocationIndicator = "reloc.backgroundLocationIndicator"
         static let appearance = "reloc.appearance"
         static let language = L10n.languageDefaultsKey
@@ -384,6 +419,14 @@ public final class CredentialStore {
     public var microJitterEnabled: Bool {
         get { defaults.bool(forKey: Keys.microJitter) }
         set { defaults.set(newValue, forKey: Keys.microJitter) }
+    }
+
+    public var airborneAntiScreeningEnabled: Bool {
+        get {
+            if defaults.object(forKey: Keys.airborneAntiScreening) == nil { return true }
+            return defaults.bool(forKey: Keys.airborneAntiScreening)
+        }
+        set { defaults.set(newValue, forKey: Keys.airborneAntiScreening) }
     }
 
     public var backgroundLocationIndicatorEnabled: Bool {
